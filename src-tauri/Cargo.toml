@@ -1,0 +1,43 @@
+[package]
+name = "agent-workbench"
+version = "0.1.0"
+description = "Agent Workbench - A tool for authoring, executing, and comparing agent workflows"
+authors = ["you"]
+license = "MIT"
+repository = ""
+edition = "2021"
+rust-version = "1.77.2"
+
+[lib]
+name = "agent_workbench_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+log = "0.4"
+tauri = { version = "2", features = [] }
+tauri-plugin-log = "2"
+tauri-plugin-shell = "2"
+tauri-plugin-dialog = "2"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+
+# Vault / crypto
+aes-gcm = "0.10"
+argon2 = "0.5"
+ciborium = "0.2"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+zeroize = { version = "1", features = ["derive"] }
+rand = "0.8"
+base64 = "0.22"
+dirs = "6"
+ml-kem = "0.2"
+
+[dev-dependencies]
+tempfile = "3"
+

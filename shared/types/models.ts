@@ -1,0 +1,211 @@
+/**
+ * Core data model types shared between frontend and sidecar.
+ */
+
+// ============================================================
+// Workspace & Project
+// ============================================================
+
+export interface Workspace {
+  id: string;
+  name: string;
+  description: string;
+  createdAt: string;
+  updatedAt: string;
+  settings: WorkspaceSettings;
+}
+
+export interface WorkspaceSettings {
+  rootPath: string;
+  defaultProviderId: string | null;
+  defaultModelId: string | null;
+  defaultIsolationLevel: IsolationLevel;
+  guardianEnabled: boolean;
+}
+
+// ============================================================
+// Skills & Playbooks
+// ============================================================
+
+export type SkillFormat = "claude-code" | "openclaw" | "charlie-labs" | "custom";
+
+export interface ParsedSkill {
+  id: string;
+  name: string;
+  description: string;
+  rawContent: string;
+  format: SkillFormat;
+  metadata: Record<string, unknown>;
+}
+
+export interface ParsedPlaybook {
+  id: string;
+  name: string;
+  description: string;
+  rawContent: string;
+  format: "charlie-labs" | "custom";
+  sections: PlaybookSection[];
+}
+
+export interface PlaybookSection {
+  heading: string;
+  type:
+    | "overview"
+    | "prerequisites"
+    | "steps"
+    | "verify"
+    | "rollback"
+    | "custom";
+  content: string;
+}
+
+// ============================================================
+// Adapter Metadata (single source of truth — used by sidecar + frontend)
+// ============================================================
+
+/** Static metadata about an adapter, returned by listAdapters RPC. */
+export interface AdapterInfo {
+  /** Unique adapter identifier (e.g. "anthropic", "ollama"). */
+  id: string;
+  /** Human-readable name (e.g. "Anthropic", "Ollama (Local)"). */
+  name: string;
+  /** Whether this adapter requires an API key to run. */
+  requiresApiKey: boolean;
+  /** Default base URL for the provider's API. */
+  defaultBaseUrl: string;
+  /** Models known at registration time (may be empty if discovered dynamically). */
+  models: AdapterModelInfo[];
+}
+
+export interface AdapterModelInfo {
+  id: string;
+  name: string;
+  contextWindow: number;
+  costPerInputToken: number;
+  costPerOutputToken: number;
+}
+
+// ============================================================
+// Agent Runs
+// ============================================================
+
+export type RunStatus =
+  | "pending"
+  | "running"
+  | "completed"
+  | "failed"
+  | "aborted";
+
+export interface AgentRun {
+  id: string;
+  workspaceId: string;
+  config: RunConfig;
+  status: RunStatus;
+  startedAt: string;
+  completedAt: string | null;
+  output: RunOutput;
+  trace: TraceEvent[];
+  metrics: RunMetrics;
+  tags: string[];
+  annotations: Annotation[];
+  qualityRating: number | null;
+}
+
+export interface RunConfig {
+  providerId: string;
+  modelId: string;
+  skillIds: string[];
+  playbookId: string | null;
+  prompt: string;
+  isolationLevel: IsolationLevel;
+  secretIds: string[];
+  temperature?: number;
+  maxTokens?: number;
+}
+
+export interface RunOutput {
+  raw: string;
+  chunks: OutputChunk[];
+}
+
+export interface OutputChunk {
+  content: string;
+  timestamp: string;
+}
+
+export interface TraceEvent {
+  id: string;
+  timestamp: string;
+  type:
+    | "tool_call"
+    | "tool_result"
+    | "thinking"
+    | "guardian_flag"
+    | "error";
+  name: string;
+  input?: unknown;
+  output?: unknown;
+  durationMs: number;
+  tokenCount?: { input: number; output: number };
+}
+
+export interface RunMetrics {
+  totalTokensInput: number;
+  totalTokensOutput: number;
+  totalTokens: number;
+  estimatedCostUsd: number;
+  wallTimeMs: number;
+  toolCallCount: number;
+  guardianFlagCount: number;
+}
+
+export interface Annotation {
+  id: string;
+  runId: string;
+  createdAt: string;
+  text: string;
+  anchor?: { startLine: number; endLine: number };
+}
+
+// ============================================================
+// Comparison
+// ============================================================
+
+export interface ComparisonSession {
+  id: string;
+  name: string;
+  workspaceId: string;
+  createdAt: string;
+  runIds: string[];
+  notes: string;
+}
+
+// ============================================================
+// Security & Sandbox
+// ============================================================
+
+export type IsolationLevel = "process" | "container" | "microvm" | "auto";
+
+export interface SecretEntry {
+  id: string;
+  name: string;
+  scope: SecretScope;
+  createdAt: string;
+  updatedAt: string;
+  // Value is NEVER included — only retrieved through Rust vault commands
+}
+
+export interface SecretScope {
+  workspaceId: string;
+  projectId?: string;
+}
+
+export interface GuardianFlag {
+  id: string;
+  runId: string;
+  timestamp: string;
+  actionDescription: string;
+  severity: "low" | "medium" | "high" | "critical";
+  reason: string;
+  decision: "allow" | "flag" | "block" | "escalate";
+}
