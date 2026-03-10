@@ -1,17 +1,25 @@
 /**
  * Run Lifecycle Orchestrator — manages the full lifecycle of an agent run:
- * config → adapter selection → streaming with guardian → metrics → completion.
+ * config → adapter selection → multi-turn tool use loop → metrics → completion.
  */
 
 import { emitEvent } from "../rpc";
 import { getAdapter } from "./registry";
 import { withGuardian } from "../guardian/monitor";
 import { saveRun } from "../storage/runs";
-import type { AdapterRunOptions, AdapterEvent } from "./adapter";
+import { mcpManager } from "../mcp/client";
+import { setupRunWorkspace } from "../storage/runWorkspace";
+import type {
+  AdapterRunOptions,
+  AdapterEvent,
+  AdapterMessage,
+  AdapterToolCall,
+  ToolDefinitionForAdapter,
+} from "./adapter";
 import type {
   AgentRun,
   RunConfig,
-  RunMetrics,
+  McpServerConfig,
   TraceEvent,
 } from "../../../shared/types/models";
 
@@ -23,6 +31,53 @@ export interface StartRunParams {
   systemPrompt?: string;
   /** Skill contents to inject into the user prompt. */
   skillContents?: string[];
+  /** MCP server configs from workspace settings — auto-connected if not already. */
+  mcpServerConfigs?: Record<string, McpServerConfig>;
+}
+
+const DEFAULT_MAX_TOOL_TURNS = 25;
+
+// ── Escalation ───────────────────────────────────────────────────────
+
+/** Pending escalation approvals: runId+toolCallId → resolver */
+const pendingEscalations = new Map<string, {
+  resolve: (approved: boolean) => void;
+}>();
+
+function escalationKey(runId: string, toolCallId: string): string {
+  return `${runId}:${toolCallId}`;
+}
+
+/**
+ * Called by the RPC layer when the user approves or denies an escalated tool call.
+ */
+export function resolveEscalation(runId: string, toolCallId: string, approved: boolean): boolean {
+  const key = escalationKey(runId, toolCallId);
+  const pending = pendingEscalations.get(key);
+  if (!pending) return false;
+  pending.resolve(approved);
+  pendingEscalations.delete(key);
+  return true;
+}
+
+/**
+ * Wait for user to approve/deny an escalated tool call.
+ * Returns true if approved, false if denied.
+ */
+function waitForEscalationApproval(runId: string, toolCallId: string, signal: AbortSignal): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    const key = escalationKey(runId, toolCallId);
+    pendingEscalations.set(key, { resolve });
+
+    // If the run is aborted while waiting, deny the escalation
+    const onAbort = () => {
+      if (pendingEscalations.has(key)) {
+        pendingEscalations.delete(key);
+        resolve(false);
+      }
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 // ── Active runs ──────────────────────────────────────────────────────
@@ -32,7 +87,7 @@ const activeAbortControllers = new Map<string, AbortController>();
 // ── Runner ───────────────────────────────────────────────────────────
 
 export async function startRun(params: StartRunParams): Promise<AgentRun> {
-  const { config, apiKey, systemPrompt, skillContents } = params;
+  const { config, apiKey, systemPrompt, skillContents, mcpServerConfigs } = params;
 
   const adapter = getAdapter(config.providerId);
   if (!adapter) {
@@ -72,7 +127,7 @@ export async function startRun(params: StartRunParams): Promise<AgentRun> {
   emitEvent("run:started", { runId, config });
 
   // Run in background — don't await here
-  processRun(run, adapter, apiKey, systemPrompt, skillContents, abortController).catch(
+  processRun(run, adapter, apiKey, systemPrompt, skillContents, mcpServerConfigs, abortController).catch(
     (err) => {
       run.status = "failed";
       run.completedAt = new Date().toISOString();
@@ -94,13 +149,38 @@ async function processRun(
   apiKey: string | undefined,
   systemPrompt: string | undefined,
   skillContents: string[] | undefined,
+  mcpServerConfigs: Record<string, McpServerConfig> | undefined,
   abortController: AbortController,
 ): Promise<void> {
   const startTime = Date.now();
+  const maxTurns = run.config.maxToolTurns ?? DEFAULT_MAX_TOOL_TURNS;
 
-  // System prompt is user-provided (or empty). Component knowledge
-  // now comes from the components.md skill selected in the UI.
-  const fullSystemPrompt = systemPrompt ?? "";
+  // Set up run workspace if input files were provided
+  let workspaceContext = "";
+  if (run.config.inputFiles && run.config.inputFiles.length > 0) {
+    try {
+      const workspacePath = await setupRunWorkspace(
+        run.id,
+        run.config.inputFiles,
+        run.config.inplace ?? false,
+      );
+      run.runWorkspacePath = workspacePath;
+      const fileList = run.config.inputFiles.map((f) => `  - ${f.path}`).join("\n");
+      workspaceContext = [
+        `\n\n## Input Files`,
+        `The following files have been staged in your working directory: ${workspacePath}`,
+        fileList,
+        `Use the filesystem tools to read and modify files in this directory.`,
+        run.config.inplace
+          ? `This is an in-place modification run. Your changes will be reviewed before being applied back to the originals.`
+          : ``,
+      ].filter(Boolean).join("\n");
+    } catch (err) {
+      console.error("[runner] Failed to set up run workspace:", err);
+    }
+  }
+
+  const fullSystemPrompt = (systemPrompt ?? "") + workspaceContext;
 
   // Build user message: skill instructions + user prompt
   let userContent = run.config.prompt;
@@ -111,23 +191,228 @@ async function processRun(
     userContent = `${skillBlock}\n\n---\n\nUser prompt: ${run.config.prompt}`;
   }
 
-  const adapterOptions: AdapterRunOptions = {
-    apiKey,
-    model: run.config.modelId,
-    messages: [{ role: "user", content: userContent }],
-    systemPrompt: fullSystemPrompt,
-    temperature: run.config.temperature,
-    maxTokens: run.config.maxTokens,
-    signal: abortController.signal,
-  };
+  // Auto-connect enabled MCP servers that aren't already connected.
+  // undefined enabledServers means all servers are enabled.
+  const enabledServers = run.config.enabledServers;
+  console.error(`[runner] mcpServerConfigs keys: [${mcpServerConfigs ? Object.keys(mcpServerConfigs).join(", ") : "none"}]`);
+  if (mcpServerConfigs) {
+    const serversToConnect = enabledServers ?? Object.keys(mcpServerConfigs);
+    for (const serverId of serversToConnect) {
+      const config = mcpServerConfigs[serverId];
+      if (!config) continue;
+      if (config.enabled === false) {
+        console.error(`[runner] Skipping disabled MCP server: ${serverId}`);
+        continue;
+      }
+      if (!mcpManager.isConnected(serverId)) {
+        try {
+          console.error(`[runner] Auto-connecting MCP server: ${serverId}`);
+          await mcpManager.connect(serverId, config);
+        } catch (err) {
+          console.error(`[runner] Failed to connect MCP server ${serverId}:`, err);
+        }
+      }
+    }
+  }
 
-  // Wrap adapter output with guardian
-  const rawStream = adapter.run(adapterOptions);
-  const guardedStream = withGuardian(run.id, rawStream);
+  // Collect tools from connected MCP servers
+  const connectedIds = mcpManager.getConnectedServerIds();
+  console.error(`[runner] Connected MCP servers: [${connectedIds.join(", ")}]`);
+  console.error(`[runner] Enabled servers from config: ${enabledServers ? `[${enabledServers.join(", ")}]` : "(all)"}`);
+  const mcpTools = mcpManager.listTools(enabledServers);
+  console.error(`[runner] MCP tools available: ${mcpTools.length} (${mcpTools.map(t => t.name).join(", ")})`);
+  const tools: ToolDefinitionForAdapter[] = mcpTools.map((t) => ({
+    name: t.name,
+    description: t.description,
+    inputSchema: t.inputSchema,
+  }));
+
+  // Prepend tool awareness to the system prompt so the model knows to use them.
+  // Without this, models fall back on training data beliefs ("I can't access the internet").
+  let effectiveSystemPrompt = fullSystemPrompt;
+  if (tools.length > 0) {
+    const toolList = tools.map((t) => `- ${t.name}: ${t.description}`).join("\n");
+    const toolSection = [
+      "## Available Tools",
+      "You have access to the following tools. Use them whenever they are relevant — do NOT say you cannot perform an action if a tool exists for it.",
+      toolList,
+      "Always prefer calling a tool over guessing or fabricating information.",
+    ].join("\n");
+    effectiveSystemPrompt = effectiveSystemPrompt
+      ? `${toolSection}\n\n${effectiveSystemPrompt}`
+      : toolSection;
+  }
+
+  // Conversation history for multi-turn
+  const messages: AdapterMessage[] = [
+    { role: "user", content: userContent },
+  ];
+
+  let turn = 0;
 
   try {
-    for await (const event of guardedStream) {
-      handleEvent(run, event);
+    while (turn < maxTurns) {
+      if (abortController.signal.aborted) break;
+
+      turn++;
+
+      const adapterOptions: AdapterRunOptions = {
+        apiKey,
+        model: run.config.modelId,
+        messages: [...messages],
+        systemPrompt: effectiveSystemPrompt,
+        temperature: run.config.temperature,
+        maxTokens: run.config.maxTokens,
+        signal: abortController.signal,
+        ...(tools.length > 0 && { tools }),
+      };
+
+      // Stream adapter output through guardian
+      const rawStream = adapter.run(adapterOptions);
+      const guardedStream = withGuardian(run.id, rawStream);
+
+      // Collect events from this turn
+      let assistantText = "";
+      const pendingToolCalls: AdapterToolCall[] = [];
+      const escalatedToolCallIds = new Set<string>();
+      let stopReason = "end_turn";
+      let hadError = false;
+
+      for await (const event of guardedStream) {
+        handleEvent(run, event);
+
+        switch (event.type) {
+          case "text":
+            assistantText += event.content ?? "";
+            break;
+
+          case "tool_call": {
+            // If guardian blocked this tool call, the event type becomes "error"
+            // (handled in withGuardian), so we only see allowed/flagged calls here
+            if (event.toolCallId && event.toolName) {
+              pendingToolCalls.push({
+                id: event.toolCallId,
+                name: event.toolName,
+                input: event.toolInput ?? {},
+              });
+              // Track escalated tool calls — these need user approval before execution
+              if (event.guardianResult?.decision === "Escalate") {
+                escalatedToolCallIds.add(event.toolCallId);
+              }
+            }
+            break;
+          }
+
+          case "error":
+            hadError = true;
+            break;
+
+          case "done": {
+            try {
+              const stats = JSON.parse(event.content ?? "{}");
+              stopReason = stats.stopReason ?? "end_turn";
+            } catch {
+              // not critical
+            }
+            break;
+          }
+        }
+      }
+
+      // Add assistant message to conversation history
+      if (assistantText || pendingToolCalls.length > 0) {
+        messages.push({
+          role: "assistant",
+          content: assistantText,
+          ...(pendingToolCalls.length > 0 && { toolCalls: pendingToolCalls }),
+        });
+      }
+
+      // Continue the loop as long as the model emitted tool calls.
+      // stopReason is unreliable across local providers — tool call presence is the authoritative signal.
+      if (pendingToolCalls.length === 0 || hadError) {
+        break;
+      }
+
+      // Execute tool calls via MCP and append results
+      for (const tc of pendingToolCalls) {
+        if (abortController.signal.aborted) break;
+
+        // If this tool call was escalated, pause and wait for user approval
+        if (escalatedToolCallIds.has(tc.id)) {
+          emitEvent("run:escalation_required", {
+            runId: run.id,
+            toolCallId: tc.id,
+            toolName: tc.name,
+            toolInput: tc.input,
+          });
+
+          const approved = await waitForEscalationApproval(
+            run.id,
+            tc.id,
+            abortController.signal,
+          );
+
+          if (!approved) {
+            // User denied — add a denial result and skip this tool call
+            emitEvent("run:escalation_denied", {
+              runId: run.id,
+              toolCallId: tc.id,
+            });
+            messages.push({
+              role: "tool",
+              content: "Tool execution denied by user (escalation rejected).",
+              toolCallId: tc.id,
+            });
+            continue;
+          }
+
+          emitEvent("run:escalation_approved", {
+            runId: run.id,
+            toolCallId: tc.id,
+          });
+        }
+
+        const callStart = Date.now();
+        emitEvent("run:tool_executing", {
+          runId: run.id,
+          toolCallId: tc.id,
+          toolName: tc.name,
+        });
+
+        const result = await mcpManager.callTool(tc.name, tc.input);
+        const callDuration = Date.now() - callStart;
+
+        // Record tool result in trace
+        const trace: TraceEvent = {
+          id: crypto.randomUUID(),
+          timestamp: new Date().toISOString(),
+          type: "tool_result",
+          name: tc.name,
+          input: tc.input,
+          output: result.content,
+          durationMs: callDuration,
+        };
+        run.trace.push(trace);
+        emitEvent("run:trace_event", { runId: run.id, trace });
+
+        // Emit result event for the frontend
+        emitEvent("run:tool_result", {
+          runId: run.id,
+          toolCallId: tc.id,
+          toolName: tc.name,
+          result: result.content,
+          isError: result.isError,
+          durationMs: callDuration,
+        });
+
+        // Add tool result to conversation for next turn
+        messages.push({
+          role: "tool",
+          content: result.content,
+          toolCallId: tc.id,
+        });
+      }
     }
 
     if (run.status === "running") {
@@ -219,12 +504,12 @@ function handleEvent(run: AgentRun, event: AdapterEvent): void {
     }
 
     case "done": {
-      // Parse usage stats from the done event
+      // Accumulate usage stats across turns
       try {
         const stats = JSON.parse(event.content ?? "{}");
         if (stats.inputTokens) {
-          run.metrics.totalTokensInput = stats.inputTokens;
-          run.metrics.totalTokensOutput = stats.outputTokens ?? 0;
+          run.metrics.totalTokensInput += stats.inputTokens;
+          run.metrics.totalTokensOutput += stats.outputTokens ?? 0;
           run.metrics.totalTokens =
             run.metrics.totalTokensInput + run.metrics.totalTokensOutput;
 
