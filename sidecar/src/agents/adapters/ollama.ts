@@ -1,6 +1,6 @@
 /**
  * OllamaAdapter — streams messages from a local Ollama instance.
- * Uses the Ollama REST API (OpenAI-compatible chat endpoint).
+ * Uses the Ollama REST API (native /api/chat endpoint).
  * Queries /api/tags at runtime for the actual installed model list.
  */
 
@@ -23,7 +23,6 @@ export class OllamaAdapter implements AgentAdapter {
     models: [],
   };
 
-  /** Query Ollama /api/tags for installed models. */
   async listModels(baseUrl?: string): Promise<AdapterModelInfo[]> {
     const url = baseUrl ?? DEFAULT_OLLAMA_URL;
     try {
@@ -55,26 +54,51 @@ export class OllamaAdapter implements AgentAdapter {
   async *run(options: AdapterRunOptions): AsyncGenerator<AdapterEvent> {
     const baseUrl = options.baseUrl ?? DEFAULT_OLLAMA_URL;
 
-    const messages: Array<{ role: string; content: string }> = [];
+    // Build messages — handle all three shapes the runner produces:
+    //   plain messages, assistant-with-tool-calls, tool results
+    const messages: Array<Record<string, unknown>> = [];
 
     if (options.systemPrompt) {
       messages.push({ role: "system", content: options.systemPrompt });
     }
 
     for (const m of options.messages) {
-      messages.push({ role: m.role, content: m.content });
+      if (m.role === "tool") {
+        // Ollama does not use tool_call_id on tool results
+        messages.push({ role: "tool", content: m.content });
+      } else if (m.role === "assistant" && m.toolCalls && m.toolCalls.length > 0) {
+        // Ollama tool call format: arguments is a plain object (not a JSON string)
+        messages.push({
+          role: "assistant",
+          content: m.content || "",
+          tool_calls: m.toolCalls.map((tc) => ({
+            function: { name: tc.name, arguments: tc.input },
+          })),
+        });
+      } else {
+        messages.push({ role: m.role, content: m.content });
+      }
     }
 
-    const body = {
+    // Convert tool definitions to Ollama format (same schema as OpenAI)
+    const tools = options.tools?.map((t) => ({
+      type: "function" as const,
+      function: {
+        name: t.name,
+        description: t.description,
+        parameters: t.inputSchema,
+      },
+    }));
+
+    const body: Record<string, unknown> = {
       model: options.model,
       messages,
       stream: true,
       options: {
-        ...(options.temperature !== undefined && {
-          temperature: options.temperature,
-        }),
+        ...(options.temperature !== undefined && { temperature: options.temperature }),
         ...(options.maxTokens && { num_predict: options.maxTokens }),
       },
+      ...(tools && tools.length > 0 && { tools }),
     };
 
     try {
@@ -87,10 +111,7 @@ export class OllamaAdapter implements AgentAdapter {
 
       if (!response.ok) {
         const errText = await response.text();
-        yield {
-          type: "error",
-          content: `Ollama error ${response.status}: ${errText}`,
-        };
+        yield { type: "error", content: `Ollama error ${response.status}: ${errText}` };
         return;
       }
 
@@ -104,6 +125,7 @@ export class OllamaAdapter implements AgentAdapter {
       let buffer = "";
       let totalInputTokens = 0;
       let totalOutputTokens = 0;
+      let hadToolCalls = false;
 
       while (true) {
         const { done, value } = await reader.read();
@@ -128,6 +150,23 @@ export class OllamaAdapter implements AgentAdapter {
             if (parsed.done) {
               totalInputTokens = parsed.prompt_eval_count ?? 0;
               totalOutputTokens = parsed.eval_count ?? 0;
+
+              // Tool calls appear only in the final chunk for Ollama
+              const toolCalls = parsed.message?.tool_calls as
+                | Array<{ function: { name: string; arguments: Record<string, unknown> } }>
+                | undefined;
+
+              if (toolCalls && toolCalls.length > 0) {
+                hadToolCalls = true;
+                for (const tc of toolCalls) {
+                  yield {
+                    type: "tool_call",
+                    toolCallId: crypto.randomUUID(),
+                    toolName: tc.function.name,
+                    toolInput: tc.function.arguments ?? {},
+                  };
+                }
+              }
             }
           } catch {
             // Skip malformed JSON lines
@@ -140,16 +179,14 @@ export class OllamaAdapter implements AgentAdapter {
         content: JSON.stringify({
           inputTokens: totalInputTokens,
           outputTokens: totalOutputTokens,
-          stopReason: "end_turn",
+          stopReason: hadToolCalls ? "tool_calls" : "end_turn",
         }),
       };
     } catch (error) {
       if (options.signal?.aborted) {
         yield { type: "error", content: "Run aborted by user" };
       } else {
-        const message =
-          error instanceof Error ? error.message : "Unknown error";
-
+        const message = error instanceof Error ? error.message : "Unknown error";
         if (message.includes("ECONNREFUSED") || message.includes("fetch failed")) {
           yield {
             type: "error",
