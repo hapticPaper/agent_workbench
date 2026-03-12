@@ -23,6 +23,7 @@ export class LMStudioAdapter implements AgentAdapter {
     models: [],
   };
 
+  /** Query LM Studio /v1/models for loaded models. */
   async listModels(baseUrl?: string): Promise<AdapterModelInfo[]> {
     const url = baseUrl ?? DEFAULT_LMSTUDIO_URL;
     try {
@@ -146,6 +147,9 @@ export class LMStudioAdapter implements AgentAdapter {
 
           const data = trimmed.slice(6);
           if (data === "[DONE]") continue;
+          // Note: pending tool calls are flushed via the post-loop fallback below,
+          // not here. The finish_reason: "tool_calls" path handles the normal case;
+          // the fallback handles servers that emit finish_reason in the same chunk as [DONE].
 
           try {
             const parsed = JSON.parse(data);
@@ -226,6 +230,7 @@ export class LMStudioAdapter implements AgentAdapter {
           toolInput: parsedArgs,
         };
       }
+      pendingToolCalls.clear();
 
       yield {
         type: "done",

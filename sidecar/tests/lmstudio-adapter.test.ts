@@ -128,6 +128,32 @@ describe("LMStudioAdapter — streaming tool call accumulation", () => {
     const stats = JSON.parse(doneEvent!.content ?? "{}");
     expect(stats.stopReason).toBe("tool_calls");
   });
+
+  test("flushes tool calls at stream end when no explicit finish_reason: 'tool_calls'", async () => {
+    // Some LM Studio versions don't send finish_reason: "tool_calls" separately
+    globalThis.fetch = async () => {
+      const stream = makeSseStream([
+        { choices: [{ delta: { tool_calls: [{ index: 0, id: "call_xyz", type: "function", function: { name: "fetch", arguments: '{"url":"https://example.com"}' } }] }, finish_reason: null }] },
+        { choices: [{ delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 40, completion_tokens: 15 } },
+        "[DONE]",
+      ]);
+      return new Response(stream, { status: 200 });
+    };
+
+    const { LMStudioAdapter } = await import("../src/agents/adapters/lmstudio");
+    const adapter = new LMStudioAdapter();
+    const events = await collect(adapter.run(baseOptions));
+
+    const toolCallEvents = events.filter((e) => e.type === "tool_call");
+    expect(toolCallEvents).toHaveLength(1);
+    expect(toolCallEvents[0].toolName).toBe("fetch");
+    expect(toolCallEvents[0].toolInput).toEqual({ url: "https://example.com" });
+    expect(toolCallEvents[0].toolCallId).toBe("call_xyz");
+
+    const doneEvent = events.find((e) => e.type === "done");
+    const stats = JSON.parse(doneEvent!.content ?? "{}");
+    expect(stats.stopReason).toBe("tool_calls");
+  });
 });
 
 describe("LMStudioAdapter — multi-turn message serialization", () => {
