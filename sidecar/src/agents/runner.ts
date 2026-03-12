@@ -275,7 +275,6 @@ async function processRun(
       let assistantText = "";
       const pendingToolCalls: AdapterToolCall[] = [];
       const escalatedToolCallIds = new Set<string>();
-      let stopReason = "end_turn";
       let hadError = false;
 
       for await (const event of guardedStream) {
@@ -310,7 +309,6 @@ async function processRun(
           case "done": {
             try {
               const stats = JSON.parse(event.content ?? "{}");
-              stopReason = stats.stopReason ?? "end_turn";
             } catch {
               // not critical
             }
