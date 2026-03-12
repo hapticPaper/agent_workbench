@@ -153,12 +153,13 @@ export class OllamaAdapter implements AgentAdapter {
 
               // Tool calls appear only in the final chunk for Ollama
               const toolCalls = parsed.message?.tool_calls as
-                | Array<{ function: { name: string; arguments: Record<string, unknown> } }>
+                | Array<{ function?: { name: string; arguments: Record<string, unknown> } }>
                 | undefined;
 
               if (toolCalls && toolCalls.length > 0) {
                 hadToolCalls = true;
                 for (const tc of toolCalls) {
+                  if (!tc.function?.name) continue;
                   yield {
                     type: "tool_call",
                     toolCallId: crypto.randomUUID(),
@@ -171,6 +172,37 @@ export class OllamaAdapter implements AgentAdapter {
           } catch {
             // Skip malformed JSON lines
           }
+        }
+      }
+
+      // After the while loop ends, flush any remaining buffered content
+      if (buffer.trim()) {
+        try {
+          const parsed = JSON.parse(buffer.trim());
+          if (parsed.message?.content) {
+            yield { type: "text", content: parsed.message.content };
+          }
+          if (parsed.done) {
+            totalInputTokens = parsed.prompt_eval_count ?? 0;
+            totalOutputTokens = parsed.eval_count ?? 0;
+            const toolCalls = parsed.message?.tool_calls as
+              | Array<{ function?: { name: string; arguments: Record<string, unknown> } }>
+              | undefined;
+            if (toolCalls && toolCalls.length > 0) {
+              hadToolCalls = true;
+              for (const tc of toolCalls) {
+                if (!tc.function?.name) continue;
+                yield {
+                  type: "tool_call",
+                  toolCallId: crypto.randomUUID(),
+                  toolName: tc.function.name,
+                  toolInput: tc.function.arguments ?? {},
+                };
+              }
+            }
+          }
+        } catch {
+          // Skip malformed trailing data
         }
       }
 
