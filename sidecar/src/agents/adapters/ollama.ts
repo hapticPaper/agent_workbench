@@ -176,6 +176,8 @@ export class OllamaAdapter implements AgentAdapter {
       }
 
       // After the while loop ends, flush any remaining buffered content
+      // Only non-empty if the stream closed without a trailing newline on the final chunk.
+      // Processes the remaining partial line to avoid silently dropping the done:true token counts and tool calls.
       if (buffer.trim()) {
         try {
           const parsed = JSON.parse(buffer.trim());

@@ -307,11 +307,6 @@ async function processRun(
             break;
 
           case "done": {
-            try {
-              const stats = JSON.parse(event.content ?? "{}");
-            } catch {
-              // not critical
-            }
             break;
           }
         }
