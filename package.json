@@ -3,9 +3,11 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "workspaces": ["sidecar"],
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "bun build sidecar/index.ts --outfile=sidecar/dist/sidecar.js --target=bun && tsc -b && vite build",
+    "build:sidecar": "bun build sidecar/index.ts --outfile=sidecar/dist/sidecar.js --target=bun",
     "lint": "eslint .",
     "preview": "vite preview",
     "validate": "bun scripts/validate-mdx-pipeline.ts"

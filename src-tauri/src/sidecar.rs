@@ -33,9 +33,28 @@ impl SidecarManager {
         project_dir: &std::path::Path,
         app_handle: AppHandle,
     ) -> Result<(), String> {
+        // In dev mode: run from source via `bun run sidecar/index.ts`
+        // In release mode: run the bundled sidecar.js from the resource directory
+        let (script, working_dir) = if cfg!(debug_assertions) {
+            ("sidecar/index.ts".to_string(), project_dir.to_path_buf())
+        } else {
+            let script_path = project_dir.join("sidecar").join("sidecar.js");
+            (
+                script_path.to_string_lossy().to_string(),
+                project_dir.to_path_buf(),
+            )
+        };
+
+        log::info!(
+            "[sidecar] Spawning: bun run {} (cwd: {:?}, release: {})",
+            script,
+            working_dir,
+            !cfg!(debug_assertions)
+        );
+
         let mut child = Command::new("bun")
-            .args(["run", "sidecar/index.ts"])
-            .current_dir(project_dir)
+            .args(["run", &script])
+            .current_dir(&working_dir)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
