@@ -20,7 +20,7 @@ const WORKSPACES_DIR = join(
  *
  * Source of truth: keep these in sync with shared/skills/*.md
  */
-const EMBEDDED_SKILLS: Record<string, string> = {
+export const EMBEDDED_SKILLS: Record<string, string> = {
   "components.md": `---
 name: components
 description: Reference for available MDX widgets in Agent Workbench output

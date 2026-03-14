@@ -23,6 +23,7 @@ import {
   updateWorkspace,
   deleteWorkspace,
   seedStarterSkills,
+  EMBEDDED_SKILLS,
 } from "./src/storage/workspaces";
 import type { AgentRun, Workspace, WorkspaceSettings } from "../shared/types/models";
 import { mcpManager } from "./src/mcp/client";
@@ -319,39 +320,58 @@ async function handleRpc(
     }
 
     case "listSkills": {
-      const { rootPath } = params as { rootPath: string };
-      if (!rootPath) throw new Error("listSkills requires rootPath");
-      const nodePath = await import("node:path");
+      const { rootPath } = (params ?? {}) as { rootPath?: string };
+      const skills: { id: string; name: string; path: string; content: string; relativePath: string }[] = [];
+      const seenIds = new Set<string>();
 
-      // Ensure starter skills are seeded
-      const skillsDir = nodePath.join(rootPath, "skills");
-      if (!(await pathExists(skillsDir))) {
-        await seedStarterSkills(rootPath);
+      // If workspace has a rootPath, scan it for user skills (which override embedded)
+      if (rootPath) {
+        const nodePath = await import("node:path");
+
+        // Seed embedded skills to disk if the skills dir doesn't exist yet
+        const skillsDir = nodePath.join(rootPath, "skills");
+        if (!(await pathExists(skillsDir))) {
+          await seedStarterSkills(rootPath);
+        }
+
+        const tree = await buildFileTree(rootPath);
+        const collectSkills = async (nodes: typeof tree) => {
+          for (const node of nodes) {
+            if (node.type === "directory" && node.children) {
+              await collectSkills(node.children);
+            } else if (node.type === "file" && (node.name.endsWith(".md") || node.name.endsWith(".mdx"))) {
+              const fullPath = nodePath.join(rootPath, node.path);
+              const content = await readFileContent(fullPath);
+              const parsed = parseSkill(node.name.replace(/\.(md|mdx)$/, ""), content, node.name);
+              const id = parsed.id;
+              skills.push({
+                id,
+                name: parsed.name || node.name,
+                path: fullPath,
+                relativePath: node.path,
+                content,
+              });
+              seenIds.add(id);
+            }
+          }
+        };
+        await collectSkills(tree);
       }
 
-      // Scan the entire workspace for .md/.mdx skill files
-      const tree = await buildFileTree(rootPath);
-      const skills: { id: string; name: string; path: string; content: string; relativePath: string }[] = [];
+      // Always include embedded skills that weren't already found on disk
+      for (const [filename, content] of Object.entries(EMBEDDED_SKILLS)) {
+        const id = filename.replace(/\.(md|mdx)$/, "");
+        if (seenIds.has(id)) continue;
+        const parsed = parseSkill(id, content, filename);
+        skills.push({
+          id,
+          name: parsed.name || filename,
+          path: `embedded://${filename}`,
+          relativePath: filename,
+          content,
+        });
+      }
 
-      const collectSkills = async (nodes: typeof tree) => {
-        for (const node of nodes) {
-          if (node.type === "directory" && node.children) {
-            await collectSkills(node.children);
-          } else if (node.type === "file" && (node.name.endsWith(".md") || node.name.endsWith(".mdx"))) {
-            const fullPath = nodePath.join(rootPath, node.path);
-            const content = await readFileContent(fullPath);
-            const parsed = parseSkill(node.name.replace(/\.(md|mdx)$/, ""), content, node.name);
-            skills.push({
-              id: parsed.id,
-              name: parsed.name || node.name,
-              path: fullPath,
-              relativePath: node.path,
-              content,
-            });
-          }
-        }
-      };
-      await collectSkills(tree);
       return skills;
     }
 

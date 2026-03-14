@@ -263,8 +263,7 @@ export function RunConfigPage() {
 
   // Load skills when workspace changes
   useEffect(() => {
-    const rootPath = activeWorkspace?.settings.rootPath;
-    if (!rootPath) return;
+    const rootPath = activeWorkspace?.settings.rootPath || undefined;
     sidecarCall<SkillInfo[]>("listSkills", { rootPath })
       .then((loaded) => {
         setSkills(loaded);
