@@ -30,4 +30,3 @@ sidecar/node_modules/
 *.sln
 *.sw?
 .playwright-mcp/**
-*.png

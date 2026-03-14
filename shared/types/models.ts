@@ -21,6 +21,18 @@ export interface WorkspaceSettings {
   defaultModelId: string | null;
   defaultIsolationLevel: IsolationLevel;
   guardianEnabled: boolean;
+  mcpServers?: Record<string, McpServerConfig>;
+}
+
+// ============================================================
+// MCP Server Configuration
+// ============================================================
+
+export interface McpServerConfig {
+  command: string;
+  args: string[];
+  env?: Record<string, string>;
+  enabled: boolean;
 }
 
 // ============================================================
@@ -109,6 +121,13 @@ export interface AgentRun {
   tags: string[];
   annotations: Annotation[];
   qualityRating: number | null;
+  /** Temp directory where input files were copied for this run. */
+  runWorkspacePath?: string;
+}
+
+export interface RunInputFile {
+  path: string;
+  isDirectory: boolean;
 }
 
 export interface RunConfig {
@@ -121,6 +140,11 @@ export interface RunConfig {
   secretIds: string[];
   temperature?: number;
   maxTokens?: number;
+  enabledServers?: string[];
+  maxToolTurns?: number;
+  inputFiles?: RunInputFile[];
+  /** If true, agent works on copies; user reviews diff and can merge back to originals. */
+  inplace?: boolean;
 }
 
 export interface RunOutput {

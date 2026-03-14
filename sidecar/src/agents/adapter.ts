@@ -13,11 +13,29 @@ import type { AdapterInfo, AdapterModelInfo } from "../../../shared/types/models
 export type { AdapterEvent } from "../guardian/monitor";
 export type { AdapterInfo, AdapterModelInfo } from "../../../shared/types/models";
 
+// ── Tool types ──────────────────────────────────────────────────────
+
+export interface ToolDefinitionForAdapter {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+}
+
+export interface AdapterToolCall {
+  id: string;
+  name: string;
+  input: Record<string, unknown>;
+}
+
 // ── Adapter interface ────────────────────────────────────────────────
 
 export interface AdapterMessage {
-  role: "user" | "assistant" | "system";
+  role: "user" | "assistant" | "system" | "tool";
   content: string;
+  /** For role=tool: the tool_call_id this result corresponds to. */
+  toolCallId?: string;
+  /** For role=assistant: tool calls the model wants to make. */
+  toolCalls?: AdapterToolCall[];
 }
 
 export interface AdapterRunOptions {
@@ -37,6 +55,8 @@ export interface AdapterRunOptions {
   baseUrl?: string;
   /** Abort signal for cancellation. */
   signal?: AbortSignal;
+  /** Available tools the model can call. */
+  tools?: ToolDefinitionForAdapter[];
 }
 
 export interface AgentAdapter {

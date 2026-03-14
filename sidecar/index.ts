@@ -5,7 +5,7 @@
 
 import { startRpcServer, emitEvent } from "./src/rpc";
 import { registerBuiltinAdapters, listAdapters, getAdapter } from "./src/agents/registry";
-import { startRun, abortRun, isRunActive } from "./src/agents/runner";
+import { startRun, abortRun, isRunActive, resolveEscalation } from "./src/agents/runner";
 import type { StartRunParams } from "./src/agents/runner";
 import { buildFileTree, readFileContent, writeFileContent, createFile, createDirectory, pathExists } from "./src/storage/files";
 import { saveRun, loadRun, listRuns as listSavedRuns, deleteRun, updateRunMeta } from "./src/storage/runs";
@@ -25,6 +25,10 @@ import {
   seedStarterSkills,
 } from "./src/storage/workspaces";
 import type { AgentRun, Workspace, WorkspaceSettings } from "../shared/types/models";
+import { mcpManager } from "./src/mcp/client";
+import { fetchBuiltins, filesystemBuiltins } from "./src/mcp/builtins";
+import { getRunChanges, applyRunChanges } from "./src/storage/runWorkspace";
+import type { McpServerConfig } from "../shared/types/models";
 
 const VERSION = "0.1.0";
 
@@ -36,6 +40,11 @@ function log(...args: unknown[]): void {
 // Register all built-in adapters
 registerBuiltinAdapters();
 log("Registered adapters:", listAdapters().map((a) => a.id).join(", "));
+
+// Register native (in-process) MCP tool servers — no subprocesses required
+mcpManager.registerNative("fetch", fetchBuiltins);
+mcpManager.registerNative("filesystem", filesystemBuiltins);
+log("Registered native MCP servers: fetch, filesystem");
 
 async function handleRpc(
   method: string,
@@ -89,6 +98,32 @@ async function handleRpc(
     case "isRunActive": {
       const { runId } = params as { runId: string };
       return { active: isRunActive(runId) };
+    }
+
+    case "resolveEscalation": {
+      const { runId, toolCallId, approved } = params as {
+        runId: string;
+        toolCallId: string;
+        approved: boolean;
+      };
+      if (!runId || !toolCallId) throw new Error("resolveEscalation requires runId and toolCallId");
+      const resolved = resolveEscalation(runId, toolCallId, approved ?? false);
+      return { resolved };
+    }
+
+    // ── Run workspace (input files + in-place merge) ─────────────
+
+    case "runGetChanges": {
+      const { runId } = params as { runId: string };
+      if (!runId) throw new Error("runGetChanges requires runId");
+      return getRunChanges(runId);
+    }
+
+    case "runApplyChanges": {
+      const { runId, relativePaths } = params as { runId: string; relativePaths: string[] };
+      if (!runId || !Array.isArray(relativePaths)) throw new Error("runApplyChanges requires runId and relativePaths");
+      await applyRunChanges(runId, relativePaths);
+      return { applied: relativePaths.length };
     }
 
     // ── File operations ────────────────────────────────────────────
@@ -286,27 +321,37 @@ async function handleRpc(
     case "listSkills": {
       const { rootPath } = params as { rootPath: string };
       if (!rootPath) throw new Error("listSkills requires rootPath");
-      const skillsDir = (await import("node:path")).join(rootPath, "skills");
+      const nodePath = await import("node:path");
+
+      // Ensure starter skills are seeded
+      const skillsDir = nodePath.join(rootPath, "skills");
       if (!(await pathExists(skillsDir))) {
-        // Auto-seed starter skill on first access
         await seedStarterSkills(rootPath);
-        if (!(await pathExists(skillsDir))) return [];
       }
-      const tree = await buildFileTree(skillsDir);
-      const skills: { id: string; name: string; path: string; content: string }[] = [];
-      for (const node of tree) {
-        if (node.type === "file" && (node.name.endsWith(".md") || node.name.endsWith(".mdx"))) {
-          const fullPath = (await import("node:path")).join(skillsDir, node.name);
-          const content = await readFileContent(fullPath);
-          const parsed = parseSkill(node.name.replace(/\.(md|mdx)$/, ""), content, node.name);
-          skills.push({
-            id: parsed.id,
-            name: parsed.name || node.name,
-            path: fullPath,
-            content,
-          });
+
+      // Scan the entire workspace for .md/.mdx skill files
+      const tree = await buildFileTree(rootPath);
+      const skills: { id: string; name: string; path: string; content: string; relativePath: string }[] = [];
+
+      const collectSkills = async (nodes: typeof tree) => {
+        for (const node of nodes) {
+          if (node.type === "directory" && node.children) {
+            await collectSkills(node.children);
+          } else if (node.type === "file" && (node.name.endsWith(".md") || node.name.endsWith(".mdx"))) {
+            const fullPath = nodePath.join(rootPath, node.path);
+            const content = await readFileContent(fullPath);
+            const parsed = parseSkill(node.name.replace(/\.(md|mdx)$/, ""), content, node.name);
+            skills.push({
+              id: parsed.id,
+              name: parsed.name || node.name,
+              path: fullPath,
+              relativePath: node.path,
+              content,
+            });
+          }
         }
-      }
+      };
+      await collectSkills(tree);
       return skills;
     }
 
@@ -342,6 +387,45 @@ async function handleRpc(
       log(`Guardian quorum eval: provider=${config.provider} model=${config.model}`);
       const ruleResult = ruleEvaluate(action);
       return await evaluateWithQuorum(action, ruleResult, config);
+    }
+
+    // ── MCP servers ──────────────────────────────────────────────
+
+    case "mcpConnect": {
+      const { serverId, config } = params as { serverId: string; config: McpServerConfig };
+      if (!serverId || !config) throw new Error("mcpConnect requires serverId and config");
+      log(`Connecting MCP server: ${serverId} (${config.command} ${config.args.join(" ")})`);
+      await mcpManager.connect(serverId, config);
+      const tools = mcpManager.listTools([serverId]);
+      log(`MCP server ${serverId} connected with ${tools.length} tools`);
+      return { connected: true, tools };
+    }
+
+    case "mcpDisconnect": {
+      const { serverId } = params as { serverId: string };
+      if (!serverId) throw new Error("mcpDisconnect requires serverId");
+      await mcpManager.disconnect(serverId);
+      return { disconnected: true };
+    }
+
+    case "mcpDisconnectAll": {
+      await mcpManager.disconnectAll();
+      return { disconnected: true };
+    }
+
+    case "mcpListTools": {
+      const { serverIds } = (params ?? {}) as { serverIds?: string[] };
+      return mcpManager.listTools(serverIds);
+    }
+
+    case "mcpCallTool": {
+      const { toolName, args } = params as { toolName: string; args: Record<string, unknown> };
+      if (!toolName) throw new Error("mcpCallTool requires toolName");
+      return await mcpManager.callTool(toolName, args ?? {});
+    }
+
+    case "mcpListConnected": {
+      return mcpManager.getConnectedServerIds();
     }
 
     default:

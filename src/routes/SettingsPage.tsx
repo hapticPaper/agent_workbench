@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { sidecarCall } from "@/lib/sidecar";
 import { useAppStore } from "@/stores/useAppStore";
 import { useVaultSecrets } from "@/hooks/useVaultSecrets";
-import type { Workspace, AdapterInfo } from "../../shared/types/models";
+import type { Workspace, AdapterInfo, McpServerConfig } from "../../shared/types/models";
 import {
   Lock,
   Unlock,
@@ -24,6 +24,8 @@ import {
   Check,
   X,
   Loader2,
+  Server,
+  Plug,
 } from "lucide-react";
 import { pickFolder } from "../lib/dialogs";
 
@@ -153,6 +155,15 @@ export function SettingsPage() {
   const [wsNewPath, setWsNewPath] = useState("");
   const [showNewWsForm, setShowNewWsForm] = useState(false);
 
+  // MCP Servers
+  const [showMcp, setShowMcp] = useState(false);
+  const [mcpServers, setMcpServers] = useState<Record<string, McpServerConfig>>({});
+  const [mcpConnected, setMcpConnected] = useState<Set<string>>(new Set());
+  const [newServerName, setNewServerName] = useState("");
+  const [newServerCommand, setNewServerCommand] = useState("npx");
+  const [newServerArgs, setNewServerArgs] = useState("");
+  const [mcpConnecting, setMcpConnecting] = useState<string | null>(null);
+
   const startEdit = (field: string, currentValue: string) => {
     setEditingField(field);
     setEditValue(currentValue);
@@ -243,6 +254,76 @@ export function SettingsPage() {
       .then(setAdapters)
       .catch((err) => setError(`Failed to list adapters: ${err}`));
   }, []);
+
+  // Load MCP server config from workspace
+  useEffect(() => {
+    if (!activeWorkspace?.settings.mcpServers) return;
+    setMcpServers(activeWorkspace.settings.mcpServers);
+  }, [activeWorkspace?.settings.mcpServers]);
+
+  // Load connected MCP servers
+  useEffect(() => {
+    sidecarCall<string[]>("mcpListConnected")
+      .then((ids) => setMcpConnected(new Set(ids)))
+      .catch(() => {});
+  }, []);
+
+  const addMcpServer = async () => {
+    if (!newServerName.trim() || !newServerCommand.trim()) return;
+    const config: McpServerConfig = {
+      command: newServerCommand.trim(),
+      args: newServerArgs.trim().split(/\s+/).filter(Boolean),
+      enabled: true,
+    };
+    const updated = { ...mcpServers, [newServerName.trim()]: config };
+    setMcpServers(updated);
+    setNewServerName("");
+    setNewServerArgs("");
+    // Persist to workspace settings
+    if (activeWorkspaceId) {
+      sidecarCall("updateWorkspace", {
+        workspaceId: activeWorkspaceId,
+        settings: { ...activeWorkspace?.settings, mcpServers: updated },
+      }).catch(console.error);
+    }
+  };
+
+  const removeMcpServer = async (id: string) => {
+    // Disconnect first if connected
+    if (mcpConnected.has(id)) {
+      await sidecarCall("mcpDisconnect", { serverId: id }).catch(() => {});
+      setMcpConnected((prev) => { const next = new Set(prev); next.delete(id); return next; });
+    }
+    const updated = { ...mcpServers };
+    delete updated[id];
+    setMcpServers(updated);
+    if (activeWorkspaceId) {
+      sidecarCall("updateWorkspace", {
+        workspaceId: activeWorkspaceId,
+        settings: { ...activeWorkspace?.settings, mcpServers: updated },
+      }).catch(console.error);
+    }
+  };
+
+  const toggleMcpServer = async (id: string) => {
+    const config = mcpServers[id];
+    if (!config) return;
+
+    setMcpConnecting(id);
+    try {
+      if (mcpConnected.has(id)) {
+        await sidecarCall("mcpDisconnect", { serverId: id });
+        setMcpConnected((prev) => { const next = new Set(prev); next.delete(id); return next; });
+      } else {
+        await sidecarCall("mcpConnect", { serverId: id, config });
+        setMcpConnected((prev) => new Set(prev).add(id));
+      }
+    } catch (err) {
+      console.error("MCP toggle error:", err);
+    } finally {
+      setMcpConnecting(null);
+    }
+  };
 
   const handleCreate = async () => {
     setError(null);
@@ -883,6 +964,148 @@ export function SettingsPage() {
           </div>
         </div>
       </section>
+
+      {/* ── MCP Servers ─────────────────────────────────── */}
+      <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-primary)]">
+        <button
+          className="flex w-full items-center gap-3 p-4"
+          onClick={() => setShowMcp(!showMcp)}
+        >
+          {showMcp ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+          <Server className="h-4 w-4 text-[var(--color-accent)]" />
+          <span className="text-sm font-medium text-[var(--color-text)]">
+            MCP Servers
+          </span>
+          <span className="ml-auto text-xs text-[var(--color-text-muted)]">
+            {mcpConnected.size}/{Object.keys(mcpServers).length} connected
+          </span>
+        </button>
+
+        {showMcp && (
+          <div className="border-t border-[var(--color-border)] p-4 space-y-4">
+            <p className="text-xs text-[var(--color-text-muted)]">
+              MCP servers provide tools (file access, web fetch, shell, git) for agent runs.
+              Add servers and connect them to make their tools available.
+            </p>
+
+            {/* Existing servers */}
+            {Object.entries(mcpServers).length > 0 && (
+              <div className="space-y-2">
+                {Object.entries(mcpServers).map(([id, config]) => {
+                  const connected = mcpConnected.has(id);
+                  const connecting = mcpConnecting === id;
+                  return (
+                    <div
+                      key={id}
+                      className="flex items-center gap-3 rounded border border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-3 py-2"
+                    >
+                      <Plug className={`h-3.5 w-3.5 ${connected ? "text-green-400" : "text-[var(--color-text-muted)]"}`} />
+                      <div className="flex-1 min-w-0">
+                        <div className="text-sm font-medium text-[var(--color-text)]">{id}</div>
+                        <div className="truncate text-[10px] font-mono text-[var(--color-text-muted)]">
+                          {config.command} {config.args.join(" ")}
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => toggleMcpServer(id)}
+                        disabled={connecting}
+                        className={`rounded px-2.5 py-1 text-xs font-medium ${
+                          connected
+                            ? "bg-green-500/10 text-green-400 hover:bg-red-500/10 hover:text-red-400"
+                            : "bg-[var(--color-accent)]/10 text-[var(--color-accent)] hover:bg-[var(--color-accent)]/20"
+                        }`}
+                      >
+                        {connecting ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : connected ? (
+                          "Disconnect"
+                        ) : (
+                          "Connect"
+                        )}
+                      </button>
+                      <button
+                        onClick={() => removeMcpServer(id)}
+                        className="text-[var(--color-text-muted)] hover:text-red-400"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Add new server */}
+            <div className="space-y-2 rounded border border-dashed border-[var(--color-border)] p-3">
+              <div className="text-xs font-medium text-[var(--color-text-muted)]">Add MCP Server</div>
+              <div className="flex gap-2">
+                <input
+                  value={newServerName}
+                  onChange={(e) => setNewServerName(e.target.value)}
+                  placeholder="Server name (e.g. filesystem)"
+                  className="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-2 py-1.5 text-xs outline-none focus:border-[var(--color-accent)]"
+                />
+                <input
+                  value={newServerCommand}
+                  onChange={(e) => setNewServerCommand(e.target.value)}
+                  placeholder="Command"
+                  className="w-20 rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-2 py-1.5 text-xs outline-none focus:border-[var(--color-accent)]"
+                />
+              </div>
+              <div className="flex gap-2">
+                <input
+                  value={newServerArgs}
+                  onChange={(e) => setNewServerArgs(e.target.value)}
+                  placeholder="Arguments (e.g. -y @modelcontextprotocol/server-filesystem /path)"
+                  className="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-2 py-1.5 font-mono text-xs outline-none focus:border-[var(--color-accent)]"
+                  onKeyDown={(e) => e.key === "Enter" && addMcpServer()}
+                />
+                <button
+                  onClick={addMcpServer}
+                  disabled={!newServerName.trim() || !newServerCommand.trim()}
+                  className="flex items-center gap-1 rounded bg-[var(--color-accent)] px-3 py-1.5 text-xs text-white hover:opacity-90 disabled:opacity-50"
+                >
+                  <Plus className="h-3 w-3" /> Add
+                </button>
+              </div>
+            </div>
+
+            {/* Preset servers */}
+            <div className="space-y-1">
+              <div className="text-xs font-medium text-[var(--color-text-muted)]">Quick Add Presets</div>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { name: "filesystem", cmd: "npx", args: "-y @modelcontextprotocol/server-filesystem /" },
+                  { name: "fetch", cmd: "uvx", args: "mcp-server-fetch" },
+                  { name: "git", cmd: "npx", args: "-y @modelcontextprotocol/server-git" },
+                ].filter((p) => !mcpServers[p.name]).map((preset) => (
+                  <button
+                    key={preset.name}
+                    onClick={() => {
+                      const config: McpServerConfig = {
+                        command: preset.cmd,
+                        args: preset.args.split(" "),
+                        enabled: true,
+                      };
+                      const updated = { ...mcpServers, [preset.name]: config };
+                      setMcpServers(updated);
+                      if (activeWorkspaceId) {
+                        sidecarCall("updateWorkspace", {
+                          workspaceId: activeWorkspaceId,
+                          settings: { ...activeWorkspace?.settings, mcpServers: updated },
+                        }).catch(console.error);
+                      }
+                    }}
+                    className="rounded border border-[var(--color-border)] px-2 py-1 text-[10px] text-[var(--color-text-muted)] hover:border-[var(--color-accent)]/50 hover:text-[var(--color-accent)]"
+                  >
+                    + {preset.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
 
       {/* Guardian */}
       <section className="mb-8">

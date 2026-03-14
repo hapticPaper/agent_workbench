@@ -1,16 +1,9 @@
+use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter};
-
-/// A line read from the sidecar's stdout, classified by the reader thread.
-enum SidecarLine {
-    /// JSON-RPC response (has "id" field).
-    Response(serde_json::Value),
-    /// Reader thread exited (sidecar process ended or stdout closed).
-    Closed,
-}
 
 struct SidecarWriter {
     child: Child,
@@ -18,17 +11,20 @@ struct SidecarWriter {
     next_id: u64,
 }
 
+/// Per-request response channel. The reader thread routes each response by ID.
+type PendingMap = Arc<Mutex<HashMap<u64, mpsc::SyncSender<Result<serde_json::Value, String>>>>>;
+
 pub struct SidecarManager {
     writer: Mutex<Option<SidecarWriter>>,
-    /// Receives RPC responses from the background reader thread.
-    response_rx: Mutex<Option<mpsc::Receiver<SidecarLine>>>,
+    /// Map of in-flight request IDs → their response channels.
+    pending: PendingMap,
 }
 
 impl SidecarManager {
     pub fn new() -> Self {
         Self {
             writer: Mutex::new(None),
-            response_rx: Mutex::new(None),
+            pending: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
@@ -69,18 +65,21 @@ impl SidecarManager {
             .map_err(|e| format!("Failed to read ready signal: {}", e))?;
         log::info!("[sidecar] Ready signal: {}", ready_line.trim());
 
-        // Set up channel for RPC responses
-        let (response_tx, response_rx) = mpsc::channel::<SidecarLine>();
+        let pending = Arc::clone(&self.pending);
 
         // Spawn background reader thread — reads stdout continuously,
-        // forwards notifications as Tauri events, routes responses to channel.
+        // forwards notifications as Tauri events, routes responses to their caller.
         std::thread::spawn(move || {
             loop {
                 let mut line = String::new();
                 match reader.read_line(&mut line) {
                     Ok(0) => {
                         log::info!("[sidecar] stdout closed (process exited)");
-                        let _ = response_tx.send(SidecarLine::Closed);
+                        // Fail all in-flight requests
+                        let mut map = pending.lock().unwrap();
+                        for (_, tx) in map.drain() {
+                            let _ = tx.send(Err("Sidecar process exited".to_string()));
+                        }
                         break;
                     }
                     Ok(_) => {
@@ -91,13 +90,24 @@ impl SidecarManager {
 
                         match serde_json::from_str::<serde_json::Value>(trimmed) {
                             Ok(json) => {
-                                if json.get("id").is_some() {
-                                    // RPC response — send to waiting call()
-                                    if response_tx
-                                        .send(SidecarLine::Response(json))
-                                        .is_err()
-                                    {
-                                        break;
+                                if let Some(id) = json.get("id").and_then(|v| v.as_u64()) {
+                                    // RPC response — route to the waiting call()
+                                    let tx = pending.lock().unwrap().remove(&id);
+                                    if let Some(tx) = tx {
+                                        let result = if let Some(error) = json.get("error") {
+                                            Err(format!("RPC error: {}", error))
+                                        } else {
+                                            Ok(json
+                                                .get("result")
+                                                .cloned()
+                                                .unwrap_or(serde_json::Value::Null))
+                                        };
+                                        let _ = tx.send(result);
+                                    } else {
+                                        log::warn!(
+                                            "[sidecar] Response for unknown id={}",
+                                            id
+                                        );
                                     }
                                 } else if let Some(method) =
                                     json.get("method").and_then(|m| m.as_str())
@@ -133,7 +143,10 @@ impl SidecarManager {
                     }
                     Err(e) => {
                         log::error!("[sidecar] Read error: {}", e);
-                        let _ = response_tx.send(SidecarLine::Closed);
+                        let mut map = pending.lock().unwrap();
+                        for (_, tx) in map.drain() {
+                            let _ = tx.send(Err(format!("Sidecar read error: {}", e)));
+                        }
                         break;
                     }
                 }
@@ -145,7 +158,6 @@ impl SidecarManager {
             stdin,
             next_id: 1,
         });
-        *self.response_rx.lock().unwrap() = Some(response_rx);
 
         Ok(())
     }
@@ -155,7 +167,10 @@ impl SidecarManager {
         method: &str,
         params: Option<serde_json::Value>,
     ) -> Result<serde_json::Value, String> {
-        // Send the request (hold writer lock briefly)
+        // Create a one-shot channel for this request's response.
+        let (tx, rx) = mpsc::sync_channel::<Result<serde_json::Value, String>>(1);
+
+        // Register the channel and send the request (writer lock held briefly).
         {
             let mut guard = self.writer.lock().unwrap();
             let writer = guard
@@ -164,6 +179,10 @@ impl SidecarManager {
 
             let req_id = writer.next_id;
             writer.next_id += 1;
+
+            // Register before sending to avoid a race where the response arrives
+            // before we've inserted into the map.
+            self.pending.lock().unwrap().insert(req_id, tx);
 
             let request = serde_json::json!({
                 "jsonrpc": "2.0",
@@ -186,32 +205,9 @@ impl SidecarManager {
                 .map_err(|e| format!("Flush error: {}", e))?;
         }
 
-        // Wait for the response from the reader thread
-        let rx_guard = self.response_rx.lock().unwrap();
-        let rx = rx_guard
-            .as_ref()
-            .ok_or_else(|| "Sidecar not started".to_string())?;
-
-        loop {
-            match rx.recv() {
-                Ok(SidecarLine::Response(response)) => {
-                    if let Some(error) = response.get("error") {
-                        return Err(format!("RPC error: {}", error));
-                    }
-
-                    return Ok(response
-                        .get("result")
-                        .cloned()
-                        .unwrap_or(serde_json::Value::Null));
-                }
-                Ok(SidecarLine::Closed) => {
-                    return Err("Sidecar process exited".to_string());
-                }
-                Err(_) => {
-                    return Err("Sidecar reader thread disconnected".to_string());
-                }
-            }
-        }
+        // Block until the reader thread routes our response.
+        rx.recv()
+            .map_err(|_| "Sidecar reader thread disconnected".to_string())?
     }
 
     pub fn is_running(&self) -> bool {
@@ -223,7 +219,11 @@ impl SidecarManager {
             let _ = writer.child.kill();
             let _ = writer.child.wait();
         }
-        *self.response_rx.lock().unwrap() = None;
+        // Fail any remaining in-flight requests
+        let mut map = self.pending.lock().unwrap();
+        for (_, tx) in map.drain() {
+            let _ = tx.send(Err("Sidecar stopped".to_string()));
+        }
     }
 }
 

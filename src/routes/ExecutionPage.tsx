@@ -11,6 +11,8 @@ import {
   Cpu,
   ShieldAlert,
   ChevronRight,
+  ChevronDown,
+  Wrench,
   ArrowLeft,
   Code,
   Eye,
@@ -20,6 +22,9 @@ import {
   Loader2,
   XCircle,
   Ban,
+  GitMerge,
+  FileDiff,
+  Check,
 } from "lucide-react";
 
 // ── Runs list (shown when no runId is selected) ──────────────────────
@@ -113,6 +118,141 @@ function formatTimestamp(iso: string): string {
   return d.toLocaleDateString();
 }
 
+// ── Merge panel (in-place runs) ───────────────────────────────────────
+
+interface FileChange {
+  relativePath: string;
+  originalPath: string;
+  type: "modified" | "added" | "deleted";
+  originalContent: string | null;
+  newContent: string | null;
+}
+
+function MergePanel({ runId }: { runId: string }) {
+  const [changes, setChanges] = useState<FileChange[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [merging, setMerging] = useState(false);
+  const [merged, setMerged] = useState(false);
+  const [expanded, setExpanded] = useState<string | null>(null);
+
+  useEffect(() => {
+    sidecarCall<FileChange[]>("runGetChanges", { runId })
+      .then((c) => {
+        setChanges(c);
+        setSelected(new Set(c.map((f) => f.relativePath)));
+      })
+      .catch(console.error)
+      .finally(() => setLoading(false));
+  }, [runId]);
+
+  const toggleSelect = (rel: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(rel)) next.delete(rel);
+      else next.add(rel);
+      return next;
+    });
+  };
+
+  const handleMerge = async () => {
+    if (selected.size === 0) return;
+    setMerging(true);
+    try {
+      await sidecarCall("runApplyChanges", { runId, relativePaths: Array.from(selected) });
+      setMerged(true);
+    } catch (err) {
+      console.error("Merge failed:", err);
+    } finally {
+      setMerging(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="flex items-center gap-2 p-3 text-xs text-[var(--color-text-muted)]">
+        <Loader2 className="h-3 w-3 animate-spin" /> Loading changes...
+      </div>
+    );
+  }
+
+  if (changes.length === 0) {
+    return (
+      <p className="p-3 text-xs text-[var(--color-text-muted)]">No file changes detected.</p>
+    );
+  }
+
+  const typeColor = { modified: "text-yellow-400", added: "text-green-400", deleted: "text-red-400" };
+  const typeLabel = { modified: "modified", added: "added", deleted: "deleted" };
+
+  return (
+    <div className="flex flex-col gap-2 p-3">
+      <div className="space-y-1">
+        {changes.map((c) => {
+          const isExpanded = expanded === c.relativePath;
+          return (
+            <div key={c.relativePath} className="rounded border border-[var(--color-border)]">
+              <div className="flex items-center gap-2 px-2 py-1.5 text-xs">
+                <input
+                  type="checkbox"
+                  checked={selected.has(c.relativePath)}
+                  onChange={() => toggleSelect(c.relativePath)}
+                  className="h-3 w-3 cursor-pointer accent-[var(--color-accent)]"
+                />
+                <FileDiff className={`h-3 w-3 shrink-0 ${typeColor[c.type]}`} />
+                <span className="flex-1 truncate font-mono text-[var(--color-text)]">
+                  {c.relativePath}
+                </span>
+                <span className={`shrink-0 ${typeColor[c.type]}`}>{typeLabel[c.type]}</span>
+                <button
+                  onClick={() => setExpanded(isExpanded ? null : c.relativePath)}
+                  className="text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+                >
+                  {isExpanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+                </button>
+              </div>
+              {isExpanded && (
+                <div className="border-t border-[var(--color-border)] bg-[var(--color-bg-secondary)]">
+                  {c.originalContent !== null && (
+                    <div className="border-b border-[var(--color-border)] p-2">
+                      <div className="mb-1 text-[10px] uppercase text-red-400">Original</div>
+                      <pre className="max-h-40 overflow-auto whitespace-pre-wrap font-mono text-[10px] text-[var(--color-text-muted)]">
+                        {c.originalContent}
+                      </pre>
+                    </div>
+                  )}
+                  {c.newContent !== null && (
+                    <div className="p-2">
+                      <div className="mb-1 text-[10px] uppercase text-green-400">New</div>
+                      <pre className="max-h-40 overflow-auto whitespace-pre-wrap font-mono text-[10px] text-[var(--color-text)]">
+                        {c.newContent}
+                      </pre>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {merged ? (
+        <div className="flex items-center gap-1.5 rounded bg-[var(--color-success)]/10 px-3 py-2 text-xs text-[var(--color-success)]">
+          <Check className="h-3 w-3" /> {selected.size} file{selected.size !== 1 ? "s" : ""} applied to originals
+        </div>
+      ) : (
+        <button
+          onClick={handleMerge}
+          disabled={merging || selected.size === 0}
+          className="flex items-center justify-center gap-1.5 rounded bg-[var(--color-accent)] px-3 py-2 text-xs text-white hover:opacity-90 disabled:opacity-40"
+        >
+          {merging ? <Loader2 className="h-3 w-3 animate-spin" /> : <GitMerge className="h-3 w-3" />}
+          Apply {selected.size} change{selected.size !== 1 ? "s" : ""} to originals
+        </button>
+      )}
+    </div>
+  );
+}
+
 // ── Run detail view ──────────────────────────────────────────────────
 
 function RunDetail({ runId }: { runId: string }) {
@@ -131,6 +271,7 @@ function RunDetail({ runId }: { runId: string }) {
     }
   }, [activeRun, run, addRun]);
 
+  const [expandedTraces, setExpandedTraces] = useState<Set<string>>(new Set());
   const [outputMode, setOutputMode] = useState<"raw" | "rendered">("raw");
   const [mdxResult, setMdxResult] = useState<MdxCompileResult>({ Component: null, error: null });
   const [compiling, setCompiling] = useState(false);
@@ -340,12 +481,27 @@ function RunDetail({ runId }: { runId: string }) {
                 value={formatDuration(run.metrics.wallTimeMs)}
               />
               <MetricCard
+                icon={<Wrench className="h-3 w-3" />}
+                label="Tool Calls"
+                value={String(run.metrics.toolCallCount)}
+              />
+              <MetricCard
                 icon={<ShieldAlert className="h-3 w-3" />}
                 label="Flags"
                 value={String(run.metrics.guardianFlagCount)}
               />
             </div>
           </div>
+
+          {/* In-place merge panel */}
+          {run.config.inplace && run.status === "completed" && (
+            <div className="border-b border-[var(--color-border)]">
+              <div className="flex items-center gap-1.5 border-b border-[var(--color-border)] px-4 py-2 text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
+                <GitMerge className="h-3 w-3" /> File Changes
+              </div>
+              <MergePanel runId={run.id} />
+            </div>
+          )}
 
           {/* Trace */}
           <div className="flex flex-1 flex-col overflow-hidden">
@@ -359,24 +515,83 @@ function RunDetail({ runId }: { runId: string }) {
                 </p>
               ) : (
                 <div className="divide-y divide-[var(--color-border)]">
-                  {run.trace.map((ev) => (
-                    <div key={ev.id} className="px-3 py-2 text-xs">
-                      <div className="flex items-center gap-1">
-                        <ChevronRight className="h-3 w-3 text-[var(--color-text-muted)]" />
-                        <span className="font-medium">{ev.type}</span>
-                        {ev.name && (
-                          <span className="text-[var(--color-text-muted)]">
-                            {ev.name}
+                  {run.trace.map((ev) => {
+                    const isExpanded = expandedTraces.has(ev.id);
+                    const toggleExpand = () => {
+                      const next = new Set(expandedTraces);
+                      if (isExpanded) next.delete(ev.id);
+                      else next.add(ev.id);
+                      setExpandedTraces(next);
+                    };
+
+                    const typeColor = {
+                      tool_call: "text-blue-400",
+                      tool_result: "text-green-400",
+                      error: "text-red-400",
+                      thinking: "text-purple-400",
+                      guardian_flag: "text-yellow-400",
+                    }[ev.type] ?? "text-[var(--color-text-muted)]";
+
+                    const hasDetails = ev.input != null || ev.output != null;
+
+                    return (
+                      <div key={ev.id} className="px-3 py-2 text-xs">
+                        <button
+                          onClick={hasDetails ? toggleExpand : undefined}
+                          className={`flex w-full items-center gap-1.5 text-left ${hasDetails ? "cursor-pointer" : "cursor-default"}`}
+                        >
+                          {hasDetails ? (
+                            <ChevronDown
+                              className={`h-3 w-3 shrink-0 text-[var(--color-text-muted)] transition-transform ${
+                                isExpanded ? "" : "-rotate-90"
+                              }`}
+                            />
+                          ) : (
+                            <ChevronRight className="h-3 w-3 shrink-0 text-[var(--color-text-muted)]" />
+                          )}
+                          {ev.type === "tool_call" || ev.type === "tool_result" ? (
+                            <Wrench className={`h-3 w-3 shrink-0 ${typeColor}`} />
+                          ) : null}
+                          <span className={`font-medium ${typeColor}`}>
+                            {ev.type === "tool_call" ? "call" : ev.type === "tool_result" ? "result" : ev.type}
                           </span>
+                          {ev.name && (
+                            <span className="truncate font-mono text-[var(--color-text)]">
+                              {ev.name}
+                            </span>
+                          )}
+                          {ev.durationMs > 0 && (
+                            <span className="ml-auto shrink-0 text-[var(--color-text-muted)]">
+                              {ev.durationMs < 1000
+                                ? `${ev.durationMs}ms`
+                                : `${(ev.durationMs / 1000).toFixed(1)}s`}
+                            </span>
+                          )}
+                        </button>
+
+                        {isExpanded && (
+                          <div className="mt-1.5 space-y-1 pl-4">
+                            {ev.input != null && (
+                              <div>
+                                <span className="text-[10px] uppercase text-[var(--color-text-muted)]">Input</span>
+                                <pre className="mt-0.5 max-h-32 overflow-auto rounded bg-[var(--color-bg-secondary)] p-1.5 font-mono text-[10px] text-[var(--color-text-muted)]">
+                                  {typeof ev.input === "string" ? ev.input : JSON.stringify(ev.input, null, 2)}
+                                </pre>
+                              </div>
+                            )}
+                            {ev.output != null && (
+                              <div>
+                                <span className="text-[10px] uppercase text-[var(--color-text-muted)]">Output</span>
+                                <pre className="mt-0.5 max-h-32 overflow-auto rounded bg-[var(--color-bg-secondary)] p-1.5 font-mono text-[10px] text-[var(--color-text-muted)]">
+                                  {typeof ev.output === "string" ? ev.output : JSON.stringify(ev.output, null, 2)}
+                                </pre>
+                              </div>
+                            )}
+                          </div>
                         )}
                       </div>
-                      {ev.output != null && (
-                        <p className="mt-1 truncate pl-4 text-[var(--color-text-muted)]">
-                          {String(ev.output as string).slice(0, 80)}
-                        </p>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

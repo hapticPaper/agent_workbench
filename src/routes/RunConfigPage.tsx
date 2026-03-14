@@ -1,18 +1,173 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router";
 import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
 import { sidecarCall } from "../lib/sidecar";
 import { useAppStore } from "../stores/useAppStore";
 import { useVaultSecrets } from "../hooks/useVaultSecrets";
-import { Play, Loader2, ChevronDown, ChevronRight, BookOpen } from "lucide-react";
-import type { AgentRun, RunConfig, IsolationLevel, AdapterInfo, AdapterModelInfo } from "../../shared/types/models";
+import {
+  Play,
+  Loader2,
+  ChevronDown,
+  ChevronRight,
+  BookOpen,
+  Plus,
+  X,
+  Check,
+  Cpu,
+  FolderOpen,
+  FileInput,
+  Pencil,
+} from "lucide-react";
+import type {
+  AgentRun,
+  RunConfig,
+  IsolationLevel,
+  AdapterInfo,
+  AdapterModelInfo,
+  RunInputFile,
+} from "../../shared/types/models";
 
 interface SkillInfo {
   id: string;
   name: string;
   path: string;
+  relativePath: string;
   content: string;
 }
+
+// ── Dropdown skill picker ───────────────────────────────────────────
+
+function SkillPicker({
+  skills,
+  selectedIds,
+  onChange,
+}: {
+  skills: SkillInfo[];
+  selectedIds: Set<string>;
+  onChange: (ids: Set<string>) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  // Close on outside click
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [open]);
+
+  const toggle = (id: string) => {
+    const next = new Set(selectedIds);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    onChange(next);
+  };
+
+  const remove = (id: string) => {
+    const next = new Set(selectedIds);
+    next.delete(id);
+    onChange(next);
+  };
+
+  const selectedSkills = skills.filter((s) => selectedIds.has(s.id));
+  const unselectedSkills = skills.filter((s) => !selectedIds.has(s.id));
+
+  return (
+    <fieldset className="space-y-2">
+      <legend className="text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
+        Skills
+      </legend>
+
+      {/* Selected skill chips */}
+      {selectedSkills.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {selectedSkills.map((skill) => (
+            <span
+              key={skill.id}
+              className="flex items-center gap-1.5 rounded-full border border-[var(--color-accent)]/40 bg-[var(--color-accent)]/10 px-2.5 py-1 text-xs text-[var(--color-accent)]"
+            >
+              <BookOpen className="h-3 w-3" />
+              {skill.name}
+              <button
+                onClick={() => remove(skill.id)}
+                className="ml-0.5 rounded-full p-0.5 hover:bg-[var(--color-accent)]/20"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+
+      {/* Dropdown trigger + menu */}
+      <div ref={containerRef} className="relative">
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          className="flex w-full items-center justify-between rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-2 text-sm text-[var(--color-text-muted)] hover:border-[var(--color-border-hover)]"
+        >
+          <span className="flex items-center gap-2">
+            <Plus className="h-3.5 w-3.5" />
+            {skills.length === 0 ? "No skills in workspace" : "Add skill…"}
+          </span>
+          <ChevronDown
+            className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-180" : ""}`}
+          />
+        </button>
+
+        {open && skills.length > 0 && (
+          <div className="absolute z-50 mt-1 max-h-64 w-full overflow-auto rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] py-1 shadow-lg">
+            {skills.map((skill) => {
+              const selected = selectedIds.has(skill.id);
+              return (
+                <button
+                  key={skill.id}
+                  type="button"
+                  onClick={() => toggle(skill.id)}
+                  className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm transition-colors ${
+                    selected
+                      ? "bg-[var(--color-accent)]/10 text-[var(--color-accent)]"
+                      : "text-[var(--color-text)] hover:bg-[var(--color-bg-secondary)]"
+                  }`}
+                >
+                  <div className="flex h-4 w-4 shrink-0 items-center justify-center">
+                    {selected ? (
+                      <Check className="h-3.5 w-3.5" />
+                    ) : (
+                      <BookOpen className="h-3 w-3 opacity-40" />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate">{skill.name}</div>
+                    {skill.relativePath !== skill.name && (
+                      <div className="truncate text-[10px] text-[var(--color-text-muted)]">
+                        {skill.relativePath}
+                      </div>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {selectedIds.size > 0 && (
+        <p className="text-[10px] text-[var(--color-text-muted)]">
+          Skill instructions will be injected into the prompt automatically.
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
+// ── RunConfigPage ───────────────────────────────────────────────────
 
 export function RunConfigPage() {
   const navigate = useNavigate();
@@ -49,6 +204,14 @@ export function RunConfigPage() {
   const [skills, setSkills] = useState<SkillInfo[]>([]);
   const [selectedSkillIds, setSelectedSkillIds] = useState<Set<string>>(new Set());
 
+  // MCP server state
+  const [mcpServers, setMcpServers] = useState<{ id: string; name: string; toolCount: number }[]>([]);
+  const [enabledServerIds, setEnabledServerIds] = useState<Set<string>>(new Set());
+
+  // Input files
+  const [inputFiles, setInputFiles] = useState<RunInputFile[]>([]);
+  const [inplace, setInplace] = useState(false);
+
   const [launching, setLaunching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -58,7 +221,6 @@ export function RunConfigPage() {
     sidecarCall<AdapterInfo[]>("listAdapters")
       .then((loaded) => {
         setAdapters(loaded);
-        // Auto-select first adapter if current selection is empty or invalid
         const validIds = new Set(loaded.map((a) => a.id));
         if (loaded.length > 0 && !validIds.has(providerId)) {
           setProviderId(loaded[0].id);
@@ -73,7 +235,6 @@ export function RunConfigPage() {
 
     setLoadingModels(true);
 
-    // Resolve API key from vault if a secret is selected (Anthropic/OpenAI need it)
     const fetchModels = async () => {
       let apiKey: string | undefined;
       if (selectedSecretId) {
@@ -108,7 +269,9 @@ export function RunConfigPage() {
       .then((loaded) => {
         setSkills(loaded);
         // Auto-select the components skill (widget reference) by default
-        const componentsSkill = loaded.find((s) => s.name === "components.md");
+        const componentsSkill = loaded.find((s) =>
+          s.name === "components" || s.name === "components.md"
+        );
         if (componentsSkill) {
           setSelectedSkillIds(new Set([componentsSkill.id]));
         } else if (loaded.length === 1) {
@@ -117,6 +280,25 @@ export function RunConfigPage() {
       })
       .catch((err) => setError(`Failed to list skills: ${err}`));
   }, [activeWorkspace?.settings.rootPath]);
+
+  // Load connected MCP servers
+  useEffect(() => {
+    sidecarCall<string[]>("mcpListConnected")
+      .then(async (ids) => {
+        if (ids.length === 0) return;
+        const servers: { id: string; name: string; toolCount: number }[] = [];
+        for (const id of ids) {
+          const tools = await sidecarCall<any[]>("mcpListTools", { serverIds: [id] });
+          servers.push({ id, name: id, toolCount: tools.length });
+        }
+        setMcpServers(servers);
+        // Enable all connected servers by default
+        setEnabledServerIds(new Set(ids));
+      })
+      .catch(() => {
+        // MCP not configured — that's fine
+      });
+  }, []);
 
   // Auto-select first secret when secrets become available
   useEffect(() => {
@@ -127,6 +309,34 @@ export function RunConfigPage() {
 
   const currentAdapter = adapters.find((a) => a.id === providerId);
   const providerRequiresKey = currentAdapter?.requiresApiKey ?? false;
+
+  const pickFiles = async () => {
+    const selected = await open({ multiple: true, directory: false });
+    if (!selected) return;
+    const paths = Array.isArray(selected) ? selected : [selected];
+    setInputFiles((prev) => {
+      const existing = new Set(prev.map((f) => f.path));
+      const added = paths
+        .filter((p) => !existing.has(p))
+        .map((p) => ({ path: p, isDirectory: false }));
+      return [...prev, ...added];
+    });
+  };
+
+  const pickFolder = async () => {
+    const selected = await open({ multiple: false, directory: true });
+    if (!selected) return;
+    const path = Array.isArray(selected) ? selected[0] : selected;
+    if (!path) return;
+    setInputFiles((prev) => {
+      if (prev.some((f) => f.path === path)) return prev;
+      return [...prev, { path, isDirectory: true }];
+    });
+  };
+
+  const removeInputFile = (path: string) => {
+    setInputFiles((prev) => prev.filter((f) => f.path !== path));
+  };
 
   const handleLaunch = async () => {
     if (!prompt.trim() && selectedSkillIds.size === 0) {
@@ -142,7 +352,6 @@ export function RunConfigPage() {
     setLaunching(true);
 
     try {
-      // Get the actual API key value from vault (empty string for keyless providers)
       let apiKey = "";
       if (selectedSecretId) {
         apiKey = await invoke<string>("vault_get_secret_value", {
@@ -169,6 +378,9 @@ export function RunConfigPage() {
         secretIds: selectedSecretId ? [selectedSecretId] : [],
         temperature,
         maxTokens,
+        enabledServers: enabledServerIds.size > 0 ? Array.from(enabledServerIds) : undefined,
+        inputFiles: inputFiles.length > 0 ? inputFiles : undefined,
+        inplace: inputFiles.length > 0 ? inplace : undefined,
       };
 
       const result = await sidecarCall<{ runId: string }>("startRun", {
@@ -176,9 +388,9 @@ export function RunConfigPage() {
         apiKey,
         systemPrompt: systemPrompt.trim() || undefined,
         skillContents: skillContents.length > 0 ? skillContents : undefined,
+        mcpServerConfigs: activeWorkspace?.settings.mcpServers,
       });
 
-      // Create a shell run in the store so ExecutionPage can render immediately
       const now = new Date().toISOString();
       const shellRun: AgentRun = {
         id: result.runId,
@@ -224,250 +436,337 @@ export function RunConfigPage() {
   }
 
   return (
-    <div className="absolute inset-0 overflow-auto">
-      <div className="mx-auto flex max-w-2xl flex-col gap-6 p-6">
-      <div>
-        <h1 className="text-lg font-semibold text-[var(--color-text)]">
-          Configure Run
-        </h1>
-        <p className="text-xs text-[var(--color-text-muted)]">
-          Workspace: {activeWorkspace.name}
-        </p>
+    <div className="absolute inset-0 flex flex-col">
+      {/* Sticky launch bar */}
+      <div className="shrink-0 border-b border-[var(--color-border)] bg-[var(--color-bg-primary)] px-6 py-3">
+        <div className="mx-auto flex max-w-2xl items-center justify-between">
+          <div>
+            <h1 className="text-lg font-semibold text-[var(--color-text)]">
+              Configure Run
+            </h1>
+            <p className="text-xs text-[var(--color-text-muted)]">
+              Workspace: {activeWorkspace.name}
+            </p>
+          </div>
+          <button
+            onClick={handleLaunch}
+            disabled={launching || (!prompt.trim() && selectedSkillIds.size === 0)}
+            className="flex items-center gap-2 rounded bg-[var(--color-accent)] px-5 py-2.5 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
+          >
+            {launching ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Play className="h-4 w-4" />
+            )}
+            {launching ? "Launching..." : "Launch Run"}
+          </button>
+        </div>
       </div>
 
-      {(error || vaultError) && (
-        <div className="rounded bg-[var(--color-error)]/10 px-3 py-2 text-sm text-[var(--color-error)]">
-          {error || vaultError}
-        </div>
-      )}
+      <div className="flex-1 overflow-auto">
+        <div className="mx-auto flex max-w-2xl flex-col gap-6 p-6">
 
-      {/* Provider + Model */}
-      <fieldset className="space-y-3">
-        <legend className="text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
-          Provider & Model
-        </legend>
-        <div className="flex gap-3">
-          <select
-            value={providerId}
-            onChange={(e) => setProviderId(e.target.value)}
-            className="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-2 text-sm outline-none focus:border-[var(--color-accent)]"
-          >
-            {!providerId && <option value="">Select provider…</option>}
-            {adapters.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </select>
-          <select
-            value={modelId}
-            onChange={(e) => setModelId(e.target.value)}
-            className="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-2 text-sm outline-none focus:border-[var(--color-accent)]"
-          >
-            {loadingModels && <option value="">Loading models…</option>}
-            {!loadingModels && models.length === 0 && <option value="">No models available</option>}
-            {models.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </select>
-        </div>
-      </fieldset>
-
-      {/* API Key — only shown when the provider requires one */}
-      {providerRequiresKey && (
-        <fieldset className="space-y-2">
-          <legend className="text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
-            API Key (from Vault)
-          </legend>
-          {!vaultStatus?.unlocked ? (
-            <p className="text-sm text-[var(--color-text-muted)]">
-              Vault is locked.{" "}
-              <button
-                onClick={() => navigate("/settings")}
-                className="text-[var(--color-accent)] underline"
-              >
-                Unlock in Settings
-              </button>
-            </p>
-          ) : secrets.length === 0 ? (
-            <p className="text-sm text-[var(--color-text-muted)]">
-              No secrets stored.{" "}
-              <button
-                onClick={() => navigate("/settings")}
-                className="text-[var(--color-accent)] underline"
-              >
-                Add one in Settings
-              </button>
-            </p>
-          ) : (
-            <select
-              value={selectedSecretId}
-              onChange={(e) => setSelectedSecretId(e.target.value)}
-              className="w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-2 text-sm outline-none focus:border-[var(--color-accent)]"
-            >
-              {secrets.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          )}
-        </fieldset>
-      )}
-
-      {/* Skills */}
-      {skills.length > 0 && (
-        <fieldset className="space-y-2">
-          <legend className="text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
-            Skills
-          </legend>
-          <div className="space-y-1.5">
-            {skills.map((skill) => {
-              const selected = selectedSkillIds.has(skill.id);
-              return (
-                <button
-                  key={skill.id}
-                  onClick={() => {
-                    const next = new Set(selectedSkillIds);
-                    if (selected) next.delete(skill.id);
-                    else next.add(skill.id);
-                    setSelectedSkillIds(next);
-                  }}
-                  className={`flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
-                    selected
-                      ? "border-[var(--color-accent)] bg-[var(--color-accent)]/10 text-[var(--color-accent)]"
-                      : "border-[var(--color-border)] bg-[var(--color-bg-primary)] text-[var(--color-text)] hover:border-[var(--color-border-hover)]"
-                  }`}
-                >
-                  <BookOpen className="h-3.5 w-3.5 shrink-0" />
-                  <span className="flex-1 truncate">{skill.name}</span>
-                  {selected && (
-                    <span className="shrink-0 text-[10px] font-medium uppercase tracking-wide">
-                      Selected
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-          {selectedSkillIds.size > 0 && (
-            <p className="text-[10px] text-[var(--color-text-muted)]">
-              Skill instructions will be injected into the prompt automatically.
-            </p>
-          )}
-        </fieldset>
-      )}
-
-      {/* Prompt */}
-      <fieldset className="space-y-2">
-        <legend className="text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
-          Prompt
-        </legend>
-        <textarea
-          value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
-          placeholder={selectedSkillIds.size > 0 ? "Additional instructions (optional when using a skill)" : "What should the agent do?"}
-          rows={selectedSkillIds.size > 0 ? 3 : 6}
-          className="w-full resize-y rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-2 font-mono text-sm outline-none focus:border-[var(--color-accent)]"
-        />
-      </fieldset>
-
-      {/* Advanced Options */}
-      <div>
-        <button
-          onClick={() => setShowAdvanced(!showAdvanced)}
-          className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
-        >
-          {showAdvanced ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
-          Advanced Options
-        </button>
-        {showAdvanced && (
-          <div className="mt-3 space-y-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-4">
-            <div>
-              <label className="mb-1 block text-xs text-[var(--color-text-muted)]">
-                System Prompt
-              </label>
-              <textarea
-                value={systemPrompt}
-                onChange={(e) => setSystemPrompt(e.target.value)}
-                placeholder="Optional system prompt to guide agent behavior"
-                rows={3}
-                className="w-full resize-y rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-2 font-mono text-sm outline-none focus:border-[var(--color-accent)]"
-              />
+          {(error || vaultError) && (
+            <div className="rounded bg-[var(--color-error)]/10 px-3 py-2 text-sm text-[var(--color-error)]">
+              {error || vaultError}
             </div>
-            <div className="flex gap-4">
-              <div className="flex-1">
-                <label className="mb-1 flex items-baseline justify-between text-xs text-[var(--color-text-muted)]">
-                  <span>Temperature</span>
-                  <span className="font-mono text-[var(--color-text)]">{temperature.toFixed(1)}</span>
-                </label>
-                <input
-                  type="range"
-                  min="0"
-                  max="2"
-                  step="0.1"
-                  value={temperature}
-                  onChange={(e) => setTemperature(parseFloat(e.target.value))}
-                  className="w-full accent-[var(--color-accent)]"
-                />
-                <div className="mt-0.5 flex justify-between text-[10px] text-[var(--color-text-muted)]">
-                  <span>Precise</span>
-                  <span>Creative</span>
-                </div>
-              </div>
-              <div className="flex-1">
-                <label className="mb-1 block text-xs text-[var(--color-text-muted)]">
-                  Max Tokens
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={200000}
-                  value={maxTokens}
-                  onChange={(e) => {
-                    const v = parseInt(e.target.value);
-                    if (!isNaN(v) && v > 0) setMaxTokens(Math.min(v, 200000));
-                  }}
-                  className="w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-1.5 text-sm outline-none focus:border-[var(--color-accent)]"
-                />
-                <p className="mt-0.5 text-[10px] text-[var(--color-text-muted)]">1 &ndash; 200,000</p>
-              </div>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs text-[var(--color-text-muted)]">
-                Isolation Level
-              </label>
+          )}
+
+          {/* Provider + Model */}
+          <fieldset className="space-y-3">
+            <legend className="text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
+              Provider & Model
+            </legend>
+            <div className="flex gap-3">
               <select
-                value={isolation}
-                onChange={(e) =>
-                  setIsolation(e.target.value as IsolationLevel)
-                }
-                className="w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-2 text-sm outline-none focus:border-[var(--color-accent)]"
+                value={providerId}
+                onChange={(e) => setProviderId(e.target.value)}
+                className="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-2 text-sm outline-none focus:border-[var(--color-accent)]"
               >
-                <option value="process">Process &mdash; lightweight, OS-level isolation</option>
-                <option value="container">Container &mdash; Docker/Podman sandbox</option>
-                <option value="auto">Auto &mdash; escalate based on risk</option>
+                {!providerId && <option value="">Select provider…</option>}
+                {adapters.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={modelId}
+                onChange={(e) => setModelId(e.target.value)}
+                className="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-2 text-sm outline-none focus:border-[var(--color-accent)]"
+              >
+                {loadingModels && <option value="">Loading models…</option>}
+                {!loadingModels && models.length === 0 && (
+                  <option value="">No models available</option>
+                )}
+                {models.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
               </select>
             </div>
-          </div>
-        )}
-      </div>
+          </fieldset>
 
-      {/* Launch */}
-      <button
-        onClick={handleLaunch}
-        disabled={launching || (!prompt.trim() && selectedSkillIds.size === 0)}
-        className="flex items-center justify-center gap-2 rounded bg-[var(--color-accent)] px-4 py-2.5 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
-      >
-        {launching ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
-        ) : (
-          <Play className="h-4 w-4" />
-        )}
-        {launching ? "Launching..." : "Launch Run"}
-      </button>
+          {/* API Key */}
+          {providerRequiresKey && (
+            <fieldset className="space-y-2">
+              <legend className="text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
+                API Key (from Vault)
+              </legend>
+              {!vaultStatus?.unlocked ? (
+                <p className="text-sm text-[var(--color-text-muted)]">
+                  Vault is locked.{" "}
+                  <button
+                    onClick={() => navigate("/settings")}
+                    className="text-[var(--color-accent)] underline"
+                  >
+                    Unlock in Settings
+                  </button>
+                </p>
+              ) : secrets.length === 0 ? (
+                <p className="text-sm text-[var(--color-text-muted)]">
+                  No secrets stored.{" "}
+                  <button
+                    onClick={() => navigate("/settings")}
+                    className="text-[var(--color-accent)] underline"
+                  >
+                    Add one in Settings
+                  </button>
+                </p>
+              ) : (
+                <select
+                  value={selectedSecretId}
+                  onChange={(e) => setSelectedSecretId(e.target.value)}
+                  className="w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-2 text-sm outline-none focus:border-[var(--color-accent)]"
+                >
+                  {secrets.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </fieldset>
+          )}
+
+          {/* Skills — dropdown multi-select */}
+          <SkillPicker
+            skills={skills}
+            selectedIds={selectedSkillIds}
+            onChange={setSelectedSkillIds}
+          />
+
+          {/* Tools (MCP Servers) */}
+          {mcpServers.length > 0 && (
+            <fieldset className="space-y-2">
+              <legend className="text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
+                Tools (MCP Servers)
+              </legend>
+              <div className="flex flex-wrap gap-1.5">
+                {mcpServers.map((server) => {
+                  const enabled = enabledServerIds.has(server.id);
+                  return (
+                    <button
+                      key={server.id}
+                      type="button"
+                      onClick={() => {
+                        const next = new Set(enabledServerIds);
+                        if (enabled) next.delete(server.id);
+                        else next.add(server.id);
+                        setEnabledServerIds(next);
+                      }}
+                      className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors ${
+                        enabled
+                          ? "border-[var(--color-accent)]/40 bg-[var(--color-accent)]/10 text-[var(--color-accent)]"
+                          : "border-[var(--color-border)] text-[var(--color-text-muted)] opacity-60"
+                      }`}
+                    >
+                      <Cpu className="h-3 w-3" />
+                      {server.name}
+                      <span className="text-[10px] opacity-70">
+                        ({server.toolCount} tools)
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[10px] text-[var(--color-text-muted)]">
+                Toggle which MCP servers provide tools for this run. Configure servers in Settings.
+              </p>
+            </fieldset>
+          )}
+
+          {/* Input Files */}
+          <fieldset className="space-y-2">
+            <legend className="text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
+              Input Files
+            </legend>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={pickFiles}
+                className="flex items-center gap-1.5 rounded border border-[var(--color-border)] px-2.5 py-1 text-xs text-[var(--color-text-muted)] hover:border-[var(--color-accent)]/50 hover:text-[var(--color-text)]"
+              >
+                <FileInput className="h-3 w-3" /> Add Files
+              </button>
+              <button
+                type="button"
+                onClick={pickFolder}
+                className="flex items-center gap-1.5 rounded border border-[var(--color-border)] px-2.5 py-1 text-xs text-[var(--color-text-muted)] hover:border-[var(--color-accent)]/50 hover:text-[var(--color-text)]"
+              >
+                <FolderOpen className="h-3 w-3" /> Add Folder
+              </button>
+            </div>
+            {inputFiles.length > 0 && (
+              <div className="space-y-1">
+                {inputFiles.map((f) => (
+                  <div
+                    key={f.path}
+                    className="flex items-center gap-2 rounded border border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-2.5 py-1.5 text-xs"
+                  >
+                    {f.isDirectory ? (
+                      <FolderOpen className="h-3 w-3 shrink-0 text-[var(--color-accent)]" />
+                    ) : (
+                      <FileInput className="h-3 w-3 shrink-0 text-[var(--color-text-muted)]" />
+                    )}
+                    <span className="flex-1 truncate font-mono text-[var(--color-text)]">{f.path}</span>
+                    <button
+                      type="button"
+                      onClick={() => removeInputFile(f.path)}
+                      className="text-[var(--color-text-muted)] hover:text-[var(--color-error)]"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+                <label className="flex cursor-pointer items-center gap-2 pt-1 text-xs text-[var(--color-text-muted)]">
+                  <div
+                    onClick={() => setInplace((v) => !v)}
+                    className={`relative h-4 w-7 rounded-full transition-colors ${inplace ? "bg-[var(--color-accent)]" : "bg-[var(--color-border)]"}`}
+                  >
+                    <div className={`absolute top-0.5 h-3 w-3 rounded-full bg-white shadow transition-transform ${inplace ? "translate-x-3" : "translate-x-0.5"}`} />
+                  </div>
+                  <Pencil className="h-3 w-3" />
+                  In-place modification — agent edits copies; review &amp; merge before overwriting originals
+                </label>
+              </div>
+            )}
+          </fieldset>
+
+          {/* Prompt */}
+          <fieldset className="space-y-2">
+            <legend className="text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
+              Prompt
+            </legend>
+            <textarea
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              placeholder={
+                selectedSkillIds.size > 0
+                  ? "Additional instructions (optional when using a skill)"
+                  : "What should the agent do?"
+              }
+              rows={selectedSkillIds.size > 0 ? 3 : 6}
+              className="w-full resize-y rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-2 font-mono text-sm outline-none focus:border-[var(--color-accent)]"
+            />
+          </fieldset>
+
+          {/* Advanced Options */}
+          <div>
+            <button
+              onClick={() => setShowAdvanced(!showAdvanced)}
+              className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+            >
+              {showAdvanced ? (
+                <ChevronDown className="h-3 w-3" />
+              ) : (
+                <ChevronRight className="h-3 w-3" />
+              )}
+              Advanced Options
+            </button>
+            {showAdvanced && (
+              <div className="mt-3 space-y-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-4">
+                <div>
+                  <label className="mb-1 block text-xs text-[var(--color-text-muted)]">
+                    System Prompt
+                  </label>
+                  <textarea
+                    value={systemPrompt}
+                    onChange={(e) => setSystemPrompt(e.target.value)}
+                    placeholder="Optional system prompt to guide agent behavior"
+                    rows={3}
+                    className="w-full resize-y rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-2 font-mono text-sm outline-none focus:border-[var(--color-accent)]"
+                  />
+                </div>
+                <div className="flex gap-4">
+                  <div className="flex-1">
+                    <label className="mb-1 flex items-baseline justify-between text-xs text-[var(--color-text-muted)]">
+                      <span>Temperature</span>
+                      <span className="font-mono text-[var(--color-text)]">
+                        {temperature.toFixed(1)}
+                      </span>
+                    </label>
+                    <input
+                      type="range"
+                      min="0"
+                      max="2"
+                      step="0.1"
+                      value={temperature}
+                      onChange={(e) => setTemperature(parseFloat(e.target.value))}
+                      className="w-full accent-[var(--color-accent)]"
+                    />
+                    <div className="mt-0.5 flex justify-between text-[10px] text-[var(--color-text-muted)]">
+                      <span>Precise</span>
+                      <span>Creative</span>
+                    </div>
+                  </div>
+                  <div className="flex-1">
+                    <label className="mb-1 block text-xs text-[var(--color-text-muted)]">
+                      Max Tokens
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={200000}
+                      value={maxTokens}
+                      onChange={(e) => {
+                        const v = parseInt(e.target.value);
+                        if (!isNaN(v) && v > 0) setMaxTokens(Math.min(v, 200000));
+                      }}
+                      className="w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-1.5 text-sm outline-none focus:border-[var(--color-accent)]"
+                    />
+                    <p className="mt-0.5 text-[10px] text-[var(--color-text-muted)]">
+                      1 &ndash; 200,000
+                    </p>
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs text-[var(--color-text-muted)]">
+                    Isolation Level
+                  </label>
+                  <select
+                    value={isolation}
+                    onChange={(e) =>
+                      setIsolation(e.target.value as IsolationLevel)
+                    }
+                    className="w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-2 text-sm outline-none focus:border-[var(--color-accent)]"
+                  >
+                    <option value="process">
+                      Process &mdash; lightweight, OS-level isolation
+                    </option>
+                    <option value="container">
+                      Container &mdash; Docker/Podman sandbox
+                    </option>
+                    <option value="auto">
+                      Auto &mdash; escalate based on risk
+                    </option>
+                  </select>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );

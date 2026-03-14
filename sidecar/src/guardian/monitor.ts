@@ -49,6 +49,8 @@ export interface AdapterEvent {
   content?: string;
   toolName?: string;
   toolInput?: Record<string, unknown>;
+  /** Unique ID for this tool call, used to match results in multi-turn. */
+  toolCallId?: string;
   /** Set by the guardian after evaluation. */
   guardianResult?: EvaluationResult;
 }
