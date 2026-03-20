@@ -3,7 +3,9 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "workspaces": ["sidecar"],
+  "workspaces": [
+    "sidecar"
+  ],
   "scripts": {
     "dev": "vite",
     "build": "bun build sidecar/index.ts --outfile=sidecar/dist/sidecar.js --target=bun && tsc -b && vite build",
@@ -15,6 +17,8 @@
   "dependencies": {
     "@mdx-js/mdx": "^3.1.1",
     "@mdx-js/react": "^3.1.1",
+    "@projectstorm/react-canvas-core": "^7.0.3",
+    "@projectstorm/react-diagrams": "^7.0.4",
     "@tailwindcss/vite": "^4.2.1",
     "@tanstack/react-table": "^8.21.3",
     "@tauri-apps/api": "^2.10.1",
@@ -22,6 +26,7 @@
     "@tauri-apps/plugin-shell": "^2.3.5",
     "@xyflow/react": "^12.10.1",
     "dompurify": "^3.3.1",
+    "html-to-image": "^1.11.13",
     "lucide-react": "^0.576.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",

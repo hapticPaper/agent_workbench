@@ -10,6 +10,7 @@ import {
   RefreshCw,
   FilePlus,
   FolderPlus,
+  BookOpen,
 } from "lucide-react";
 
 interface FileTreeNode {
@@ -19,12 +20,20 @@ interface FileTreeNode {
   children?: FileTreeNode[];
 }
 
+interface EmbeddedSkill {
+  id: string;
+  name: string;
+  path: string;
+  content: string;
+}
+
 interface FileTreePanelProps {
   rootPath: string;
 }
 
 export function FileTreePanel({ rootPath }: FileTreePanelProps) {
   const [tree, setTree] = useState<FileTreeNode[]>([]);
+  const [embeddedSkills, setEmbeddedSkills] = useState<EmbeddedSkill[]>([]);
   const [loading, setLoading] = useState(false);
   const [creating, setCreating] = useState<"file" | "folder" | null>(null);
   const [newName, setNewName] = useState("");
@@ -47,6 +56,19 @@ export function FileTreePanel({ rootPath }: FileTreePanelProps) {
       setLoading(false);
     }
   };
+
+  // Load embedded (default) skills — these are part of the application, not on disk
+  useEffect(() => {
+    sidecarCall<{ id: string; name: string; path: string; relativePath: string; content: string }[]>(
+      "listSkills", { rootPath: undefined }
+    ).then((skills) => {
+      setEmbeddedSkills(
+        skills
+          .filter((s) => s.path.startsWith("embedded://"))
+          .map((s) => ({ id: s.id, name: s.name, path: s.path, content: s.content }))
+      );
+    }).catch(() => {});
+  }, []);
 
   useEffect(() => {
     loadTree();
@@ -147,6 +169,11 @@ export function FileTreePanel({ rootPath }: FileTreePanelProps) {
       )}
 
       <div className="flex-1 overflow-auto py-1">
+        {/* Default skills — always visible, part of the application */}
+        {embeddedSkills.length > 0 && (
+          <DefaultSkillsSection skills={embeddedSkills} />
+        )}
+
         {tree.length === 0 ? (
           <div className="flex flex-col items-center gap-1.5 p-4 text-center">
             {loading ? (
@@ -174,6 +201,55 @@ export function FileTreePanel({ rootPath }: FileTreePanelProps) {
           ))
         )}
       </div>
+    </div>
+  );
+}
+
+function DefaultSkillsSection({ skills }: { skills: EmbeddedSkill[] }) {
+  const [expanded, setExpanded] = useState(true);
+  const openFile = useAppStore((s) => s.openFile);
+  const activeFileId = useAppStore((s) => s.activeFileId);
+
+  const handleOpen = (skill: EmbeddedSkill) => {
+    openFile({
+      id: `embedded://${skill.id}`,
+      path: skill.path,
+      content: skill.content,
+      isDirty: false,
+    });
+  };
+
+  return (
+    <div className="border-b border-[var(--color-border)]">
+      <button
+        onClick={() => setExpanded(!expanded)}
+        className="flex w-full items-center gap-1.5 px-2 py-1.5 text-left text-xs hover:bg-[var(--color-bg-primary)]"
+      >
+        {expanded ? (
+          <ChevronDown className="h-3 w-3 shrink-0 text-[var(--color-text-muted)]" />
+        ) : (
+          <ChevronRight className="h-3 w-3 shrink-0 text-[var(--color-text-muted)]" />
+        )}
+        <BookOpen className="h-3.5 w-3.5 shrink-0 text-[var(--color-accent)]" />
+        <span className="text-xs font-medium text-[var(--color-text-muted)]">Default Skills</span>
+      </button>
+      {expanded && skills.map((skill) => {
+        const isActive = activeFileId === `embedded://${skill.id}`;
+        return (
+          <button
+            key={skill.id}
+            onClick={() => handleOpen(skill)}
+            style={{ paddingLeft: 24 }}
+            className={`flex w-full items-center gap-1.5 py-1 pr-3 text-left text-xs hover:bg-[var(--color-bg-primary)] ${
+              isActive ? "bg-[var(--color-accent)]/10 text-[var(--color-accent)]" : "text-[var(--color-text)]"
+            }`}
+          >
+            <span className="w-3" />
+            <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-muted)]" />
+            <span className="truncate">{skill.name}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }

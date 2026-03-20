@@ -9,11 +9,13 @@ use crate::vault::schema::SecretScope;
 use crate::vault::scoping;
 
 /// What secrets a run needs — declared before execution.
+#[allow(dead_code)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SecretManifest {
     pub entries: Vec<ManifestEntry>,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ManifestEntry {
     /// The secret ID to inject.
@@ -23,6 +25,7 @@ pub struct ManifestEntry {
 }
 
 /// Result of evaluating a secret manifest against the vault.
+#[allow(dead_code)]
 #[derive(Debug, Serialize, Deserialize)]
 pub struct InjectionResult {
     pub approved: Vec<String>,
@@ -30,6 +33,7 @@ pub struct InjectionResult {
     pub env_vars: HashMap<String, String>,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Serialize, Deserialize)]
 pub struct InjectionDenial {
     pub secret_id: String,
@@ -38,6 +42,7 @@ pub struct InjectionDenial {
 }
 
 /// Evaluate a secret manifest and produce env vars for approved secrets.
+#[allow(dead_code)]
 pub fn resolve_manifest(
     vault: &VaultManager,
     manifest: &SecretManifest,

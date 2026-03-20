@@ -27,8 +27,8 @@ import type {
 
 export interface StartRunParams {
   config: RunConfig;
+  workspaceId: string;
   apiKey?: string;
-  systemPrompt?: string;
   /** Skill contents to inject into the user prompt. */
   skillContents?: string[];
   /** MCP server configs from workspace settings — auto-connected if not already. */
@@ -87,7 +87,7 @@ const activeAbortControllers = new Map<string, AbortController>();
 // ── Runner ───────────────────────────────────────────────────────────
 
 export async function startRun(params: StartRunParams): Promise<AgentRun> {
-  const { config, apiKey, systemPrompt, skillContents, mcpServerConfigs } = params;
+  const { config, workspaceId, apiKey, skillContents, mcpServerConfigs } = params;
 
   const adapter = getAdapter(config.providerId);
   if (!adapter) {
@@ -99,7 +99,7 @@ export async function startRun(params: StartRunParams): Promise<AgentRun> {
 
   const run: AgentRun = {
     id: runId,
-    workspaceId: "",
+    workspaceId,
     config,
     status: "running",
     startedAt: now,
@@ -127,7 +127,7 @@ export async function startRun(params: StartRunParams): Promise<AgentRun> {
   emitEvent("run:started", { runId, config });
 
   // Run in background — don't await here
-  processRun(run, adapter, apiKey, systemPrompt, skillContents, mcpServerConfigs, abortController).catch(
+  processRun(run, adapter, apiKey, config.systemPrompt, skillContents, mcpServerConfigs, abortController).catch(
     (err) => {
       run.status = "failed";
       run.completedAt = new Date().toISOString();
@@ -188,7 +188,15 @@ async function processRun(
     const skillBlock = skillContents
       .map((s, i) => `<skill${skillContents.length > 1 ? ` index="${i + 1}"` : ""}>\n${s}\n</skill>`)
       .join("\n\n");
-    userContent = `${skillBlock}\n\n---\n\nUser prompt: ${run.config.prompt}`;
+    userContent = [
+      `IMPORTANT: The <skill> blocks below describe your OUTPUT FORMAT. They contain MDX component references (like <AgentChart>, <DataTable>, <MetricGrid>, etc.) that you should write directly into your text response as MDX markup. These are NOT tools to call — do NOT attempt to use them as tool calls. Write them as inline MDX/JSX tags in your response text.`,
+      "",
+      skillBlock,
+      "",
+      "---",
+      "",
+      `User prompt: ${run.config.prompt}`,
+    ].join("\n");
   }
 
   // Auto-connect enabled MCP servers that aren't already connected.
@@ -263,6 +271,7 @@ async function processRun(
         systemPrompt: effectiveSystemPrompt,
         temperature: run.config.temperature,
         maxTokens: run.config.maxTokens,
+        baseUrl: run.config.baseUrl || undefined,
         signal: abortController.signal,
         ...(tools.length > 0 && { tools }),
       };

@@ -267,6 +267,65 @@ export class LMStudioAdapter implements AgentAdapter {
           }
         }
 
+        // Flush remaining buffer — LM Studio may close without a trailing newline,
+        // leaving the final SSE line (content or [DONE]) unprocessed.
+        if (buffer.trim()) {
+          const trimmed = buffer.trim();
+          if (trimmed.startsWith("data: ")) {
+            const data = trimmed.slice(6);
+            if (data !== "[DONE]") {
+              try {
+                const parsed = JSON.parse(data);
+                if (parsed.usage) {
+                  totalInputTokens = parsed.usage.prompt_tokens ?? 0;
+                  totalOutputTokens = parsed.usage.completion_tokens ?? 0;
+                }
+                const choice = parsed.choices?.[0];
+                if (choice) {
+                  if (choice.delta?.content) {
+                    yield { type: "text", content: choice.delta.content };
+                  }
+                  if (choice.delta?.tool_calls) {
+                    for (const tc of choice.delta.tool_calls) {
+                      const idx = tc.index ?? 0;
+                      if (tc.id) {
+                        pendingToolCalls.set(idx, {
+                          id: tc.id,
+                          name: tc.function?.name ?? "",
+                          args: tc.function?.arguments ?? "",
+                        });
+                      } else {
+                        const existing = pendingToolCalls.get(idx);
+                        if (existing) {
+                          if (tc.function?.name) existing.name = tc.function.name;
+                          if (tc.function?.arguments) existing.args += tc.function.arguments;
+                        }
+                      }
+                    }
+                  }
+                  if (choice.finish_reason === "tool_calls") {
+                    finalStopReason = "tool_calls";
+                    for (const [, tc] of pendingToolCalls) {
+                      let parsedArgs: Record<string, unknown> = {};
+                      try { parsedArgs = JSON.parse(tc.args || "{}"); } catch {}
+                      yield {
+                        type: "tool_call",
+                        toolCallId: tc.id,
+                        toolName: tc.name,
+                        toolInput: parsedArgs,
+                      };
+                    }
+                    pendingToolCalls.clear();
+                  }
+                }
+              } catch {
+                // Malformed final chunk — ignore
+              }
+            }
+          }
+          buffer = "";
+        }
+
         // Flush any tool calls that arrived without a finish_reason: "tool_calls" chunk
         // (some LM Studio versions emit finish_reason in the same chunk as the last delta)
         for (const [, tc] of pendingToolCalls) {

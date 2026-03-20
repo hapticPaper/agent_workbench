@@ -1,6 +1,7 @@
 use crate::vault::schema::{EncryptedEntry, SecretScope};
 
 /// Check whether a secret entry is accessible from the given scope.
+#[allow(dead_code)]
 pub fn is_accessible(entry: &EncryptedEntry, scope: &SecretScope) -> bool {
     is_accessible_by_scope(&entry.metadata.scope, scope)
 }
@@ -9,6 +10,7 @@ pub fn is_accessible(entry: &EncryptedEntry, scope: &SecretScope) -> bool {
 /// A secret is accessible if:
 /// - Its workspace matches, AND
 /// - It has no project restriction, OR its project matches.
+#[allow(dead_code)]
 pub fn is_accessible_by_scope(entry_scope: &SecretScope, request_scope: &SecretScope) -> bool {
     if entry_scope.workspace_id != request_scope.workspace_id {
         return false;

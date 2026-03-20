@@ -25,6 +25,7 @@ export function AuthoringPage() {
   const setActiveFile = useAppStore((s) => s.setActiveFile);
   const closeFile = useAppStore((s) => s.closeFile);
   const updateFileContent = useAppStore((s) => s.updateFileContent);
+  const markFileSaved = useAppStore((s) => s.markFileSaved);
 
   const activeWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
   const workspaces = useAppStore((s) => s.workspaces);
@@ -159,11 +160,11 @@ export function AuthoringPage() {
         path: activeFile.path,
         content: activeFile.content,
       });
-      updateFileContent(activeFile.id, activeFile.content);
+      markFileSaved(activeFile.id);
     } catch (err) {
       setImportError(`Failed to save file: ${err}`);
     }
-  }, [activeFile, updateFileContent]);
+  }, [activeFile, markFileSaved]);
 
   const resetImport = () => {
     setShowImport(false);

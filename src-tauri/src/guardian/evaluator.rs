@@ -66,6 +66,7 @@ impl RuleEvaluator {
         }
     }
 
+    #[allow(dead_code)]
     pub fn with_rules(rules: Vec<GuardianRule>) -> Self {
         Self { rules }
     }

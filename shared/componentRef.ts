@@ -132,23 +132,55 @@ Or pass code as children (preferred for multi-line):
 ---
 
 ### AgentDiagram
-Interactive node-and-edge diagrams with auto-layout. Nodes are draggable.
+Interactive node-and-edge diagrams with rich nodes and automatic layout. Layout is computed from relationships — nodes are never positioned manually.
 
-**Props:**
+**Node props:**
+| Field | Type | Description |
+|-------|------|-------------|
+| id | \`string\` | Unique identifier (required) |
+| label | \`string\` | Node title (required) |
+| type | \`"input" \\| "output" \\| "default"\` | Colors the header (optional) |
+| description | \`string\` | Text block shown in the node body (optional) |
+| attributes | \`Record<string, string>\` | Key-value pairs displayed as a list (optional) |
+
+**Edge props:**
+| Field | Type | Description |
+|-------|------|-------------|
+| from | \`string\` | Source — node ID or \`"nodeId.attributeKey"\` for attribute-level connections (required) |
+| to | \`string\` | Target — node ID or \`"nodeId.attributeKey"\` (required) |
+| label | \`string\` | Text label on the edge (optional) |
+| animated | \`boolean\` | Moving dash pattern (optional) |
+
+**Component props:**
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
-| nodes | \`{ id: string; label: string; type?: "input" \\| "output" \\| "default" }[]\` | required | Node list |
-| edges | \`{ from: string; to: string; label?: string; animated?: boolean }[]\` | required | Edge list |
-| title | \`string\` | — | Optional diagram title |
-| direction | \`"TB" \\| "LR"\` | \`"TB"\` | Layout direction (top-bottom or left-right) |
-| height | \`number\` | \`400\` | Diagram height in pixels |
+| nodes | array | required | Node list |
+| edges | array | required | Edge list |
+| title | \`string\` | — | Diagram title |
+| direction | \`"TB" \\| "LR"\` | \`"TB"\` | Layout direction |
+| spacing | \`"auto" \\| "compact" \\| "normal" \\| "relaxed"\` | \`"auto"\` | Spacing preset |
+| height | \`number\` | auto-calculated | Diagram height in pixels |
 
-**Example:**
+**Badge presets** — append to attribute values to show a colored pill:
+\`#active\` (green), \`#inactive\` (gray), \`#required\` (red), \`#optional\` (gray), \`#warning\` (amber), \`#new\` (blue), \`#deprecated\` (orange)
 
+Example: \`{ status: "running #active", version: "v2 #new" }\`
+
+**Attribute-to-attribute edges** — use dot notation (\`"nodeId.attrKey"\`) in \`from\`/\`to\` to connect specific attributes between nodes. Ports are created automatically.
+
+**Common mistakes — avoid these:**
+- Badge presets MUST be inside the string value: \`{ status: "running #active" }\` — writing \`"running" #active\` (outside the string) is a syntax error.
+- \`edges\` MUST be a separate top-level prop alongside \`nodes\`, NEVER nested inside individual node objects.
+- All \`attributes\` values must be strings: \`{ port: "8080" }\` not \`{ port: 8080 }\`.
+
+**Examples:**
+
+Simple pipeline (compact nodes):
 \`\`\`mdx
 <AgentDiagram
   title="Agent Pipeline"
   direction="LR"
+  spacing="compact"
   nodes={[
     { id: "1", label: "User Prompt", type: "input" },
     { id: "2", label: "Guardian Check" },
@@ -162,6 +194,27 @@ Interactive node-and-edge diagrams with auto-layout. Nodes are draggable.
     { from: "3", to: "4", label: "tool_call" },
     { from: "4", to: "3", label: "result", animated: true },
     { from: "3", to: "5" },
+  ]}
+/>
+\`\`\`
+
+Rich nodes with descriptions, attributes, and attribute-level edges:
+\`\`\`mdx
+<AgentDiagram
+  title="Service Architecture"
+  direction="LR"
+  nodes={[
+    { id: "api", label: "API Gateway", type: "input",
+      description: "Routes incoming requests to backend services",
+      attributes: { port: "8080 #active", protocol: "HTTP", auth: "OAuth2 #required" } },
+    { id: "users", label: "Users Service",
+      attributes: { db: "PostgreSQL", cache: "Redis #active", replicas: "3" } },
+    { id: "store", label: "Data Store", type: "output",
+      attributes: { engine: "PostgreSQL", version: "15.2" } },
+  ]}
+  edges={[
+    { from: "api", to: "users" },
+    { from: "users.db", to: "store.engine" },
   ]}
 />
 \`\`\`
@@ -288,8 +341,8 @@ Your output will be compiled and rendered as interactive content. You have these
 - **CodeBlock** — \`<CodeBlock language="ts" title="file.ts">code here</CodeBlock>\`
   Or use standard fenced code blocks (\`\`\`lang).
 
-- **AgentDiagram** — \`<AgentDiagram nodes={[{id, label, type?}]} edges={[{from, to, label?}]} direction="TB|LR" />\`
-  Interactive node diagrams with auto-layout.
+- **AgentDiagram** — \`<AgentDiagram nodes={[{id, label, type?, description?, attributes?}]} edges={[{from, to, label?}]} direction="TB|LR" spacing="auto|compact|normal|relaxed" />\`
+  Rich node diagrams with automatic layout. Nodes can have descriptions and key-value attributes. Edges support dot notation (\`"nodeId.attrKey"\`) for attribute-to-attribute connections. Attribute values can end with badge presets: \`#active\`, \`#required\`, \`#warning\`, \`#new\`, \`#deprecated\`, \`#inactive\`, \`#optional\`.
 
 - **Callout** — \`<Callout type="info|warning|error|success" title="...">content</Callout>\`
   Styled alert boxes.
@@ -303,6 +356,11 @@ Rules:
 3. String props use quotes: \`title="My Chart"\`
 4. Do NOT import anything — components are globally available.
 5. Wrap multi-line code in CodeBlock or fenced blocks, never raw \`<pre>\` tags.
+
+AgentDiagram pitfalls — avoid these:
+- Badge presets MUST be inside the string: \`{ status: "running #active" }\` NOT \`{ status: "running" #active }\`
+- \`edges\` is a separate top-level prop — NEVER nest it inside node objects.
+- All attribute values must be strings: \`{ port: "8080" }\` NOT \`{ port: 8080 }\`
 `.trim();
 
 /** Gallery example entries for the GalleryPage. */
@@ -457,7 +515,6 @@ async function runPipeline(prompt: string) {
     source: `<AgentDiagram
   title="Decision Tree"
   direction="TB"
-  height={350}
   nodes={[
     { id: "root", label: "Classify Request" },
     { id: "code", label: "Code Task" },
@@ -476,6 +533,33 @@ async function runPipeline(prompt: string) {
     { from: "code", to: "review" },
     { from: "research", to: "search" },
     { from: "creative", to: "write" },
+  ]}
+/>`,
+  },
+  {
+    id: "diagram-rich-nodes",
+    title: "Rich Node Diagram",
+    description: "Nodes with descriptions, attributes, badges, and attribute-level edges",
+    category: "diagram",
+    source: `<AgentDiagram
+  title="Service Architecture"
+  direction="LR"
+  nodes={[
+    { id: "api", label: "API Gateway", type: "input",
+      description: "Routes incoming requests to backend services",
+      attributes: { port: "8080 #active", protocol: "HTTP", auth: "OAuth2 #required" } },
+    { id: "users", label: "Users Service",
+      attributes: { db: "PostgreSQL", cache: "Redis #active", replicas: "3" } },
+    { id: "billing", label: "Billing Service",
+      attributes: { provider: "Stripe", webhook: "/hooks/payment #new" } },
+    { id: "store", label: "Data Store", type: "output",
+      attributes: { engine: "PostgreSQL", version: "15.2" } },
+  ]}
+  edges={[
+    { from: "api", to: "users" },
+    { from: "api", to: "billing" },
+    { from: "users.db", to: "store.engine" },
+    { from: "billing", to: "store", label: "transactions" },
   ]}
 />`,
   },

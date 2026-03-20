@@ -89,6 +89,7 @@ impl SandboxBackend for ProcessBackend {
     }
 }
 
+#[allow(dead_code)]
 fn read_pipe<R: std::io::Read>(pipe: Option<R>) -> String {
     match pipe {
         Some(mut pipe) => {
@@ -101,6 +102,7 @@ fn read_pipe<R: std::io::Read>(pipe: Option<R>) -> String {
 }
 
 // Trait for wait_timeout on Child — std doesn't have this, use manual implementation
+#[allow(dead_code)]
 trait WaitTimeout {
     fn wait_timeout(
         &mut self,

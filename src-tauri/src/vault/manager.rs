@@ -8,6 +8,7 @@ use crate::vault::{crypto, keychain, master_key, storage};
 use crate::vault::schema::*;
 
 /// Internal state of an unlocked vault.
+#[allow(dead_code)]
 struct UnlockedState {
     master_key: master_key::MasterKey,
     /// ML-KEM-768 decapsulation (private) key bytes — for reading secrets.
@@ -150,6 +151,7 @@ impl VaultManager {
 
     /// Fully reset biometric unlock — clears the keychain entry so the user
     /// must enter their password next time.
+    #[allow(dead_code)]
     pub fn clear_biometric(&self) -> Result<(), AppError> {
         keychain::clear_master_key()
     }
@@ -247,6 +249,7 @@ impl VaultManager {
     }
 
     /// Update an existing secret's value.
+    #[allow(dead_code)]
     pub fn update_secret(&self, id: Uuid, new_value: &[u8]) -> Result<(), AppError> {
         let mut guard = self.state.lock().unwrap();
         let state = guard

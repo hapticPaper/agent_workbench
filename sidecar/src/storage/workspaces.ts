@@ -98,21 +98,28 @@ Props:
 
 ## AgentDiagram
 
-Interactive node-and-edge diagrams with automatic layout. Nodes are draggable.
+Interactive node-and-edge diagrams with rich nodes and automatic layout. Layout is computed from relationships — you never position nodes manually.
 
-Props:
-- nodes: array of { id, label, type?: "input" | "output" | "default" } (required)
-- edges: array of { from, to, label?, animated? } (required)
-- title: string (optional)
-- direction: "TB" | "LR" (default: "TB")
-- height: number (default: 400)
+Node props: { id, label, type?, description?, attributes? }
+- id and label required, everything else optional
+- description: text block shown in node body
+- attributes: plain key-value object, e.g. { port: "8080", status: "active #active" }
+- Badge presets: append #active, #inactive, #required, #optional, #warning, #new, or #deprecated INSIDE the string value (e.g. "8080 #active" not "8080" #active)
+- All attribute values must be strings (not booleans or numbers)
 
-Node types affect styling. Animated edges show a moving dash pattern.
+Edge props: { from, to, label?, animated? }
+- edges is a SEPARATE top-level prop — never nest it inside node objects
+- Use dot notation for attribute-level connections: "nodeId.attrKey"
 
+Component props:
+- title, direction ("TB" | "LR"), spacing ("auto" | "compact" | "normal" | "relaxed"), height
+
+Simple pipeline:
 \`\`\`
 <AgentDiagram
   title="Pipeline"
   direction="LR"
+  spacing="compact"
   nodes={[
     { id: "1", label: "Input", type: "input" },
     { id: "2", label: "Process" },
@@ -121,6 +128,25 @@ Node types affect styling. Animated edges show a moving dash pattern.
   edges={[
     { from: "1", to: "2" },
     { from: "2", to: "3", label: "result", animated: true },
+  ]}
+/>
+\`\`\`
+
+Rich nodes with attributes and attribute-level edges:
+\`\`\`
+<AgentDiagram
+  title="Service Architecture"
+  direction="LR"
+  nodes={[
+    { id: "api", label: "API Gateway", type: "input",
+      description: "Routes requests to backend services",
+      attributes: { port: "8080 #active", auth: "OAuth2 #required" } },
+    { id: "db", label: "Database", type: "output",
+      attributes: { engine: "PostgreSQL", version: "15.2" } },
+  ]}
+  edges={[
+    { from: "api", to: "db" },
+    { from: "api.port", to: "db.engine" },
   ]}
 />
 \`\`\`

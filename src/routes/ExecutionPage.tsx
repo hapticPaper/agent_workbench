@@ -1,9 +1,10 @@
 import { useParams, useNavigate } from "react-router";
 import { useAppStore } from "../stores/useAppStore";
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { sidecarCall } from "../lib/sidecar";
 import { compileMdx, type MdxCompileResult } from "../lib/mdx";
-import type { AgentRun } from "../../shared/types/models";
+import { ErrorBoundary } from "../components/ErrorBoundary";
+import type { AgentRun, TraceEvent } from "../../shared/types/models";
 import {
   Square,
   Clock,
@@ -25,7 +26,52 @@ import {
   GitMerge,
   FileDiff,
   Check,
+  RotateCw,
+  FileText,
+  Download,
 } from "lucide-react";
+
+// ── Helpers ──────────────────────────────────────────────────────────
+
+/** Extract file outputs from trace events (write_file tool calls). */
+interface FileOutput {
+  fileName: string;
+  filePath: string;
+  content: string;
+}
+
+function extractFileOutputs(trace: TraceEvent[]): FileOutput[] {
+  const files: FileOutput[] = [];
+  for (const ev of trace) {
+    if (ev.type !== "tool_call") continue;
+    const name = ev.name?.toLowerCase() ?? "";
+    if (!name.includes("write") && !name.includes("file")) continue;
+
+    const input = ev.input as Record<string, unknown> | undefined;
+    if (!input) continue;
+
+    // Common shapes: { path: "...", content: "..." } or { file_path: "...", content: "..." }
+    const filePath =
+      (input.path as string) ??
+      (input.file_path as string) ??
+      (input.filePath as string) ??
+      "";
+    const content =
+      (input.content as string) ??
+      (input.text as string) ??
+      (input.data as string) ??
+      "";
+
+    if (!content || !filePath) continue;
+
+    const fileName = filePath.split(/[/\\]/).pop() ?? filePath;
+    // Only include MDX/MD files for rendering
+    if (/\.(mdx?|txt)$/i.test(fileName) || content.includes("<")) {
+      files.push({ fileName, filePath, content });
+    }
+  }
+  return files;
+}
 
 // ── Runs list (shown when no runId is selected) ──────────────────────
 
@@ -224,7 +270,7 @@ function MergePanel({ runId }: { runId: string }) {
                   {c.newContent !== null && (
                     <div className="p-2">
                       <div className="mb-1 text-[10px] uppercase text-green-400">New</div>
-                      <pre className="max-h-40 overflow-auto whitespace-pre-wrap font-mono text-[10px] text-[var(--color-text)]">
+                      <pre className="max-h-40 overflow-auto whitespace-pre-wrap font-mono text-[10px] text-[var(--color-text-muted)]">
                         {c.newContent}
                       </pre>
                     </div>
@@ -261,10 +307,8 @@ function RunDetail({ runId }: { runId: string }) {
   const savedRuns = useAppStore((s) => s.savedRuns);
   const addRun = useAppStore((s) => s.addRun);
 
-  // Try active runs first, fall back to saved runs
   const run = activeRun ?? savedRuns.find((r) => r.id === runId);
 
-  // If it's a saved run not in activeRuns, load it there for consistent access
   useEffect(() => {
     if (!activeRun && run) {
       addRun(run);
@@ -272,36 +316,89 @@ function RunDetail({ runId }: { runId: string }) {
   }, [activeRun, run, addRun]);
 
   const [expandedTraces, setExpandedTraces] = useState<Set<string>>(new Set());
-  const [outputMode, setOutputMode] = useState<"raw" | "rendered">("raw");
-  const [mdxResult, setMdxResult] = useState<MdxCompileResult>({ Component: null, error: null });
-  const [compiling, setCompiling] = useState(false);
+  const [responseMode, setResponseMode] = useState<"raw" | "rendered">("raw");
+  const [responseMdx, setResponseMdx] = useState<MdxCompileResult>({ Component: null, error: null });
+  const [fileMdx, setFileMdx] = useState<MdxCompileResult>({ Component: null, error: null });
+  const [compilingResponse, setCompilingResponse] = useState(false);
+  const [compilingFile, setCompilingFile] = useState(false);
+  const [selectedFileIdx, setSelectedFileIdx] = useState(0);
+  const [savingFile, setSavingFile] = useState(false);
+  const [savedPath, setSavedPath] = useState<string | null>(null);
 
   const outputRef = useRef<HTMLPreElement>(null);
   useEffect(() => {
-    if (outputRef.current && outputMode === "raw") {
+    if (outputRef.current && responseMode === "raw") {
       outputRef.current.scrollTop = outputRef.current.scrollHeight;
     }
-  }, [run?.output.raw, outputMode]);
+  }, [run?.output.raw, responseMode]);
 
-  const compileOutput = useCallback(async (raw: string) => {
+  // Extract file outputs from trace events
+  const fileOutputs = useMemo(
+    () => (run ? extractFileOutputs(run.trace) : []),
+    [run?.trace.length],
+  );
+  const hasFileOutputs = fileOutputs.length > 0;
+  const selectedFile = fileOutputs[selectedFileIdx] ?? null;
+
+  // Compile response MDX
+  const compileResponse = useCallback(async (raw: string) => {
     if (!raw.trim()) return;
-    setCompiling(true);
+    setCompilingResponse(true);
     const result = await compileMdx(raw);
-    setMdxResult(result);
-    setCompiling(false);
+    setResponseMdx(result);
+    setCompilingResponse(false);
   }, []);
 
+  // Compile file MDX
+  const compileFile = useCallback(async (content: string) => {
+    if (!content.trim()) return;
+    setCompilingFile(true);
+    const result = await compileMdx(content);
+    setFileMdx(result);
+    setCompilingFile(false);
+  }, []);
+
+  // Auto-compile response when run completes
   useEffect(() => {
     if (run?.status === "completed" && run.output.raw.trim()) {
-      compileOutput(run.output.raw);
+      compileResponse(run.output.raw);
     }
-  }, [run?.status, run?.output.raw, compileOutput]);
+  }, [run?.status, run?.output.raw, compileResponse]);
 
+  // Auto-compile file output when available
   useEffect(() => {
-    if (outputMode === "rendered" && run?.output.raw.trim() && !mdxResult.Component && !mdxResult.error) {
-      compileOutput(run.output.raw);
+    if (selectedFile) {
+      compileFile(selectedFile.content);
+    } else {
+      setFileMdx({ Component: null, error: null });
     }
-  }, [outputMode, run?.output.raw, mdxResult, compileOutput]);
+  }, [selectedFile?.content, compileFile]);
+
+  // Save file output to user's filesystem
+  const handleSaveFile = async () => {
+    if (!selectedFile) return;
+    // Default save path: workspace root + filename
+    const state = useAppStore.getState();
+    const workspace = state.workspaces.find((w) => w.id === state.activeWorkspaceId);
+    const rootPath = workspace?.settings?.rootPath ?? "";
+    const destPath = rootPath
+      ? `${rootPath}/${selectedFile.fileName}`
+      : selectedFile.fileName;
+
+    setSavingFile(true);
+    setSavedPath(null);
+    try {
+      const result = await sidecarCall<{ ok: boolean; path: string }>("saveOutputFile", {
+        content: selectedFile.content,
+        destPath,
+      });
+      setSavedPath(result.path);
+    } catch (err) {
+      console.error("Failed to save file:", err);
+    } finally {
+      setSavingFile(false);
+    }
+  };
 
   if (!run) {
     return (
@@ -317,12 +414,19 @@ function RunDetail({ runId }: { runId: string }) {
     );
   }
 
+  const setRerunConfig = useAppStore((s) => s.setRerunConfig);
+
   const handleAbort = async () => {
     try {
       await sidecarCall("abortRun", { runId });
     } catch (err) {
       console.error("Failed to abort run:", err);
     }
+  };
+
+  const handleRerun = () => {
+    setRerunConfig(run.config);
+    navigate("/run");
   };
 
   const isActive = run.status === "running" || run.status === "pending";
@@ -342,6 +446,7 @@ function RunDetail({ runId }: { runId: string }) {
         <button
           onClick={() => navigate("/execution")}
           className="text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+          title="Back to runs"
         >
           <ArrowLeft className="h-4 w-4" />
         </button>
@@ -356,109 +461,171 @@ function RunDetail({ runId }: { runId: string }) {
             </span>
           </div>
         </div>
-        {isActive && (
+        {isActive ? (
           <button
             onClick={handleAbort}
             className="flex items-center gap-1 rounded border border-red-500/30 px-3 py-1 text-sm text-red-400 hover:bg-red-500/10"
           >
             <Square className="h-3 w-3" /> Stop
           </button>
+        ) : (
+          <button
+            onClick={handleRerun}
+            className="flex items-center gap-1 rounded border border-[var(--color-accent)]/30 px-3 py-1 text-sm text-[var(--color-accent)] hover:bg-[var(--color-accent)]/10"
+          >
+            <RotateCw className="h-3 w-3" /> Re-run
+          </button>
         )}
       </div>
 
-      {/* Body — output + sidebar */}
+      {/* Body — panels + sidebar */}
       <div className="flex flex-1 overflow-hidden">
-        {/* Output panel */}
-        <div className="flex flex-1 flex-col overflow-hidden border-r border-[var(--color-border)]">
-          {/* Output tab bar */}
-          <div className="flex items-center gap-1 border-b border-[var(--color-border)] px-3 py-1.5">
-            <button
-              onClick={() => setOutputMode("raw")}
-              className={`flex items-center gap-1 rounded px-2 py-1 text-xs transition-colors ${
-                outputMode === "raw"
-                  ? "bg-[var(--color-accent)]/10 text-[var(--color-accent)]"
-                  : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
-              }`}
-            >
-              <Code className="h-3 w-3" /> Raw
-            </button>
-            <button
-              onClick={() => setOutputMode("rendered")}
-              className={`flex items-center gap-1 rounded px-2 py-1 text-xs transition-colors ${
-                outputMode === "rendered"
-                  ? "bg-[var(--color-accent)]/10 text-[var(--color-accent)]"
-                  : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
-              }`}
-            >
-              <Eye className="h-3 w-3" /> Rendered
-            </button>
+        {/* Content panels — 2 or 3 columns depending on file outputs */}
+        <div className={`flex flex-1 overflow-hidden ${hasFileOutputs ? "" : ""}`}>
 
-            <div className="ml-auto flex items-center gap-1.5">
-              {compiling && (
-                <span className="text-[10px] text-[var(--color-text-muted)]">Compiling...</span>
-              )}
-              {!compiling && mdxResult.Component && (
-                <span className="flex items-center gap-1 text-[10px] text-[var(--color-success)]">
-                  <CheckCircle2 className="h-3 w-3" /> MDX
-                </span>
-              )}
-              {!compiling && mdxResult.error && (
-                <span className="flex items-center gap-1 text-[10px] text-[var(--color-error)]">
-                  <AlertTriangle className="h-3 w-3" /> MDX Error
-                </span>
+          {/* Response panel — hidden when file outputs exist (rendered file is the primary view) */}
+          <div className={`flex flex-col overflow-hidden border-r border-[var(--color-border)] ${hasFileOutputs ? "hidden" : "flex-1"}`}>
+            <div className="flex items-center gap-1 border-b border-[var(--color-border)] px-3 py-1.5">
+              <button
+                onClick={() => setResponseMode("raw")}
+                className={`flex items-center gap-1 rounded px-2 py-1 text-xs transition-colors ${
+                  responseMode === "raw"
+                    ? "bg-[var(--color-accent)]/10 text-[var(--color-accent)]"
+                    : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+                }`}
+              >
+                <Code className="h-3 w-3" /> Response
+              </button>
+              {run.output.raw.trim() && (
+                <button
+                  onClick={() => setResponseMode("rendered")}
+                  className={`flex items-center gap-1 rounded px-2 py-1 text-xs transition-colors ${
+                    responseMode === "rendered"
+                      ? "bg-[var(--color-accent)]/10 text-[var(--color-accent)]"
+                      : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+                  }`}
+                >
+                  <Eye className="h-3 w-3" /> Rendered
+                </button>
               )}
             </div>
+
+            {responseMode === "raw" ? (
+              <pre
+                ref={outputRef}
+                className="flex-1 overflow-auto whitespace-pre-wrap p-4 font-mono text-sm leading-relaxed text-[var(--color-text)]"
+              >
+                {run.output.raw || (
+                  <span className="text-[var(--color-text-muted)]">
+                    {isActive ? "Waiting for output..." : "No streamed output"}
+                  </span>
+                )}
+                {isActive && (
+                  <span className="animate-pulse text-[var(--color-accent)]">█</span>
+                )}
+              </pre>
+            ) : (
+              <div className="flex-1 overflow-auto p-4">
+                {compilingResponse ? (
+                  <p className="text-sm text-[var(--color-text-muted)]">Compiling MDX...</p>
+                ) : responseMdx.error ? (
+                  <div className="rounded-lg border border-[var(--color-error)]/30 bg-[var(--color-error)]/5 p-4">
+                    <p className="mb-2 text-sm font-medium text-[var(--color-error)]">MDX Compilation Error</p>
+                    <pre className="whitespace-pre-wrap font-mono text-xs text-[var(--color-error)]/80">
+                      {responseMdx.error}
+                    </pre>
+                  </div>
+                ) : responseMdx.Component ? (
+                  <ErrorBoundary>
+                    <div className="prose prose-invert max-w-none text-sm text-[var(--color-text)]">
+                      <responseMdx.Component />
+                    </div>
+                  </ErrorBoundary>
+                ) : (
+                  <p className="text-sm text-[var(--color-text-muted)]">
+                    {isActive ? "Output will compile when the run completes." : "No output to render."}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
-          {/* Output content */}
-          {outputMode === "raw" ? (
-            <pre
-              ref={outputRef}
-              className="flex-1 overflow-auto whitespace-pre-wrap p-4 font-mono text-sm leading-relaxed text-[var(--color-text)]"
-            >
-              {run.output.raw || (
-                <span className="text-[var(--color-text-muted)]">
-                  {isActive ? "Waiting for output..." : "No output"}
-                </span>
-              )}
-              {isActive && (
-                <span className="animate-pulse text-[var(--color-accent)]">
-                  █
-                </span>
-              )}
-            </pre>
-          ) : (
-            <div className="flex-1 overflow-auto p-4">
-              {compiling ? (
-                <p className="text-sm text-[var(--color-text-muted)]">Compiling MDX...</p>
-              ) : mdxResult.error ? (
-                <div className="rounded-lg border border-[var(--color-error)]/30 bg-[var(--color-error)]/5 p-4">
-                  <p className="mb-2 text-sm font-medium text-[var(--color-error)]">
-                    MDX Compilation Error
-                  </p>
-                  <pre className="whitespace-pre-wrap font-mono text-xs text-[var(--color-error)]/80">
-                    {mdxResult.error}
+          {/* File output panel — rendered view, falls back to raw source on error */}
+          {hasFileOutputs && (
+            <div className="flex flex-1 flex-col overflow-hidden border-r border-[var(--color-border)]">
+              <div className="flex items-center gap-1 border-b border-[var(--color-border)] px-3 py-1.5">
+                {fileMdx.Component ? (
+                  <Eye className="h-3 w-3 text-[var(--color-accent)]" />
+                ) : (
+                  <FileText className="h-3 w-3 text-[var(--color-accent)]" />
+                )}
+                {fileOutputs.length === 1 ? (
+                  <span className="truncate text-xs font-medium text-[var(--color-text)]">
+                    {selectedFile?.fileName}
+                  </span>
+                ) : (
+                  <select
+                    value={selectedFileIdx}
+                    onChange={(e) => setSelectedFileIdx(Number(e.target.value))}
+                    className="truncate rounded bg-transparent text-xs text-[var(--color-text)] outline-none"
+                    title="Select output file"
+                  >
+                    {fileOutputs.map((f, i) => (
+                      <option key={i} value={i}>{f.fileName}</option>
+                    ))}
+                  </select>
+                )}
+                <div className="ml-auto flex items-center gap-1.5">
+                  {compilingFile && (
+                    <span className="text-[10px] text-[var(--color-text-muted)]">Compiling...</span>
+                  )}
+                  {!compilingFile && fileMdx.error && (
+                    <span className="flex items-center gap-1 text-[10px] text-[var(--color-error)]">
+                      <AlertTriangle className="h-3 w-3" /> Render failed — showing source
+                    </span>
+                  )}
+                  {savedPath && (
+                    <span className="flex items-center gap-1 text-[10px] text-[var(--color-success)]">
+                      <Check className="h-3 w-3" /> Saved
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleSaveFile}
+                    disabled={savingFile}
+                    className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-[var(--color-accent)] hover:bg-[var(--color-accent)]/10 disabled:opacity-40"
+                    title="Save to workspace"
+                  >
+                    {savingFile ? <Loader2 className="h-3 w-3 animate-spin" /> : <Download className="h-3 w-3" />}
+                    Save
+                  </button>
+                </div>
+              </div>
+              <div className="flex-1 overflow-auto p-4">
+                {compilingFile ? (
+                  <p className="text-sm text-[var(--color-text-muted)]">Compiling MDX...</p>
+                ) : fileMdx.Component ? (
+                  <ErrorBoundary>
+                    <div className="prose prose-invert max-w-none text-sm text-[var(--color-text)]">
+                      <fileMdx.Component />
+                    </div>
+                  </ErrorBoundary>
+                ) : fileMdx.error ? (
+                  <pre className="flex-1 overflow-auto whitespace-pre-wrap font-mono text-xs leading-relaxed text-[var(--color-text)]">
+                    {selectedFile?.content ?? "No file content"}
                   </pre>
-                </div>
-              ) : mdxResult.Component ? (
-                <div className="prose prose-invert max-w-none text-sm text-[var(--color-text)]">
-                  <mdxResult.Component />
-                </div>
-              ) : (
-                <p className="text-sm text-[var(--color-text-muted)]">
-                  {run.output.raw
-                    ? "Compile the output to see the rendered MDX."
-                    : isActive
-                      ? "Output will compile when the run completes."
-                      : "No output to render."}
-                </p>
-              )}
+                ) : (
+                  <p className="text-sm text-[var(--color-text-muted)]">
+                    Waiting for compilation...
+                  </p>
+                )}
+              </div>
             </div>
           )}
         </div>
 
         {/* Right sidebar — metrics + trace */}
-        <div className="flex w-72 flex-col overflow-hidden">
+        <div className="flex w-72 shrink-0 flex-col overflow-hidden">
           {/* Metrics */}
           <div className="border-b border-[var(--color-border)]">
             <div className="border-b border-[var(--color-border)] px-4 py-2 text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">

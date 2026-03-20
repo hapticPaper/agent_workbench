@@ -1,9 +1,12 @@
+#[cfg(target_os = "macos")]
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 
 use crate::error::AppError;
 
+#[allow(dead_code)]
 const SERVICE: &str = "agent-workbench";
 const ACCOUNT: &str = "master-key-bio";
+#[allow(dead_code)]
 const LEGACY_ACCOUNT: &str = "master-key";
 
 /// Store the master key in the OS keychain.

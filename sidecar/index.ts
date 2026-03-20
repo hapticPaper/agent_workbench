@@ -86,7 +86,7 @@ async function handleRpc(
       }
       log(`Starting run: provider=${p.config.providerId} model=${p.config.modelId}`);
       const run = await startRun(p);
-      return { runId: run.id };
+      return run;
     }
 
     case "abortRun": {
@@ -125,6 +125,29 @@ async function handleRpc(
       if (!runId || !Array.isArray(relativePaths)) throw new Error("runApplyChanges requires runId and relativePaths");
       await applyRunChanges(runId, relativePaths);
       return { applied: relativePaths.length };
+    }
+
+    case "runListWorkspaceFiles": {
+      const { workspacePath } = params as { workspacePath: string };
+      if (!workspacePath) throw new Error("runListWorkspaceFiles requires workspacePath");
+      return buildFileTree(workspacePath);
+    }
+
+    case "runReadWorkspaceFile": {
+      const { filePath } = params as { filePath: string };
+      if (!filePath) throw new Error("runReadWorkspaceFile requires filePath");
+      return { content: await readFileContent(filePath) };
+    }
+
+    case "saveOutputFile": {
+      const { content, destPath } = params as { content: string; destPath: string };
+      if (!content || !destPath) throw new Error("saveOutputFile requires content and destPath");
+      const nodePath = await import("node:path");
+      const nodeFs = await import("node:fs/promises");
+      await nodeFs.mkdir(nodePath.dirname(destPath), { recursive: true });
+      await writeFileContent(destPath, content);
+      log(`Saved output file to: ${destPath}`);
+      return { ok: true, path: destPath };
     }
 
     // ── File operations ────────────────────────────────────────────

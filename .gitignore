@@ -30,3 +30,8 @@ sidecar/node_modules/
 *.sln
 *.sw?
 .playwright-mcp/**
+.claude/settings.json
+sample.mdx
+docs/superpowers/specs/2026-03-15-agent-diagram-layout-design.md
+docs/superpowers/specs/2026-03-15-agent-diagram-rich-nodes-design.md
+.claude/settings.local.json

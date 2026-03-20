@@ -175,61 +175,82 @@ export function RunConfigPage() {
   const activeWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
   const workspaces = useAppStore((s) => s.workspaces);
   const activeWorkspace = workspaces.find((w) => w.id === activeWorkspaceId);
+  const rerunConfig = useAppStore((s) => s.rerunConfig);
+  const setRerunConfig = useAppStore((s) => s.setRerunConfig);
+
+  // Snapshot rerunConfig on mount — consumed once after data loads
+  const pendingRerun = useRef(rerunConfig);
+  useEffect(() => {
+    if (rerunConfig) {
+      pendingRerun.current = rerunConfig;
+      setRerunConfig(null);
+    }
+  }, []);
 
   // Available adapters from sidecar
   const [adapters, setAdapters] = useState<AdapterInfo[]>([]);
   const [models, setModels] = useState<AdapterModelInfo[]>([]);
   const [loadingModels, setLoadingModels] = useState(false);
 
-  // Form state — pre-fill from workspace defaults
+  // Form state — initialized from rerunConfig or workspace defaults
+  const rc = pendingRerun.current;
   const [providerId, setProviderId] = useState(
-    activeWorkspace?.settings.defaultProviderId ?? "",
+    rc?.providerId ?? activeWorkspace?.settings.defaultProviderId ?? "",
   );
   const [modelId, setModelId] = useState(
-    activeWorkspace?.settings.defaultModelId ?? "",
+    rc?.modelId ?? activeWorkspace?.settings.defaultModelId ?? "",
   );
-  const [prompt, setPrompt] = useState("");
-  const [systemPrompt, setSystemPrompt] = useState("");
-  const [temperature, setTemperature] = useState(1.0);
-  const [maxTokens, setMaxTokens] = useState(4096);
+  const [baseUrl, setBaseUrl] = useState(rc?.baseUrl ?? "");
+  const [prompt, setPrompt] = useState(rc?.prompt ?? "");
+  const [systemPrompt, setSystemPrompt] = useState(rc?.systemPrompt ?? "");
+  const [temperature, setTemperature] = useState(rc?.temperature ?? 1.0);
+  const [maxTokens, setMaxTokens] = useState(rc?.maxTokens ?? 4096);
   const [isolation, setIsolation] = useState<IsolationLevel>(
-    activeWorkspace?.settings.defaultIsolationLevel ?? "process",
+    rc?.isolationLevel ?? activeWorkspace?.settings.defaultIsolationLevel ?? "process",
   );
 
   // API key — from vault
   const { vaultStatus, secrets, error: vaultError } = useVaultSecrets(activeWorkspaceId ?? null);
-  const [selectedSecretId, setSelectedSecretId] = useState<string>("");
+  const [selectedSecretId, setSelectedSecretId] = useState<string>(
+    rc?.secretIds?.[0] ?? "",
+  );
 
   // Skills from workspace
   const [skills, setSkills] = useState<SkillInfo[]>([]);
-  const [selectedSkillIds, setSelectedSkillIds] = useState<Set<string>>(new Set());
+  const [selectedSkillIds, setSelectedSkillIds] = useState<Set<string>>(
+    rc ? new Set(rc.skillIds) : new Set(),
+  );
 
   // MCP server state
   const [mcpServers, setMcpServers] = useState<{ id: string; name: string; toolCount: number }[]>([]);
-  const [enabledServerIds, setEnabledServerIds] = useState<Set<string>>(new Set());
+  const [enabledServerIds, setEnabledServerIds] = useState<Set<string>>(
+    rc?.enabledServers ? new Set(rc.enabledServers) : new Set(),
+  );
 
   // Input files
-  const [inputFiles, setInputFiles] = useState<RunInputFile[]>([]);
-  const [inplace, setInplace] = useState(false);
+  const [inputFiles, setInputFiles] = useState<RunInputFile[]>(rc?.inputFiles ?? []);
+  const [inplace, setInplace] = useState(rc?.inplace ?? false);
 
   const [launching, setLaunching] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(
+    !!rc && (!!rc.systemPrompt || rc.temperature !== 1.0 || rc.maxTokens !== 4096 || !!rc.baseUrl),
+  );
 
-  // Load adapters on mount
+  // Load adapters on mount — respects rerun providerId
   useEffect(() => {
     sidecarCall<AdapterInfo[]>("listAdapters")
       .then((loaded) => {
         setAdapters(loaded);
-        const validIds = new Set(loaded.map((a) => a.id));
-        if (loaded.length > 0 && !validIds.has(providerId)) {
+        // Only auto-select if no provider is set (not a rerun)
+        if (!providerId && loaded.length > 0) {
           setProviderId(loaded[0].id);
         }
       })
       .catch((err) => setError(`Failed to list adapters: ${err}`));
   }, []);
 
-  // Load models dynamically when provider or secret changes
+  // Load models dynamically when provider or secret changes — respects rerun modelId
   useEffect(() => {
     if (!providerId) return;
 
@@ -244,12 +265,17 @@ export function RunConfigPage() {
           // No key available — some providers (Ollama) don't need one
         }
       }
-      return sidecarCall<AdapterModelInfo[]>("listModels", { providerId, apiKey });
+      return sidecarCall<AdapterModelInfo[]>("listModels", {
+        providerId,
+        apiKey,
+        baseUrl: baseUrl || undefined,
+      });
     };
 
     fetchModels()
       .then((fetched) => {
         setModels(fetched);
+        // Only auto-select first model if current modelId isn't in the list
         if (fetched.length > 0 && !fetched.find((m) => m.id === modelId)) {
           setModelId(fetched[0].id);
         }
@@ -259,28 +285,30 @@ export function RunConfigPage() {
         setError(`Failed to list models: ${err}`);
       })
       .finally(() => setLoadingModels(false));
-  }, [providerId, selectedSecretId]);
+  }, [providerId, selectedSecretId, baseUrl]);
 
-  // Load skills when workspace changes
+  // Load skills when workspace changes — respects rerun skill selection
   useEffect(() => {
     const rootPath = activeWorkspace?.settings.rootPath || undefined;
     sidecarCall<SkillInfo[]>("listSkills", { rootPath })
       .then((loaded) => {
         setSkills(loaded);
-        // Auto-select the components skill (widget reference) by default
-        const componentsSkill = loaded.find((s) =>
-          s.name === "components" || s.name === "components.md"
-        );
-        if (componentsSkill) {
-          setSelectedSkillIds(new Set([componentsSkill.id]));
-        } else if (loaded.length === 1) {
-          setSelectedSkillIds(new Set([loaded[0].id]));
+        // Only auto-select if no skills were pre-selected (not a rerun)
+        if (selectedSkillIds.size === 0) {
+          const componentsSkill = loaded.find((s) =>
+            s.name === "components" || s.name === "components.md"
+          );
+          if (componentsSkill) {
+            setSelectedSkillIds(new Set([componentsSkill.id]));
+          } else if (loaded.length === 1) {
+            setSelectedSkillIds(new Set([loaded[0].id]));
+          }
         }
       })
       .catch((err) => setError(`Failed to list skills: ${err}`));
   }, [activeWorkspace?.settings.rootPath]);
 
-  // Load connected MCP servers
+  // Load connected MCP servers — respects rerun server selection
   useEffect(() => {
     sidecarCall<string[]>("mcpListConnected")
       .then(async (ids) => {
@@ -291,8 +319,10 @@ export function RunConfigPage() {
           servers.push({ id, name: id, toolCount: tools.length });
         }
         setMcpServers(servers);
-        // Enable all connected servers by default
-        setEnabledServerIds(new Set(ids));
+        // Only auto-enable all if no servers were pre-selected (not a rerun)
+        if (enabledServerIds.size === 0) {
+          setEnabledServerIds(new Set(ids));
+        }
       })
       .catch(() => {
         // MCP not configured — that's fine
@@ -370,51 +400,31 @@ export function RunConfigPage() {
       const config: RunConfig = {
         providerId,
         modelId,
+        baseUrl,
         skillIds,
         playbookId: null,
         prompt: effectivePrompt,
+        systemPrompt: systemPrompt.trim(),
         isolationLevel: isolation,
         secretIds: selectedSecretId ? [selectedSecretId] : [],
         temperature,
         maxTokens,
-        enabledServers: enabledServerIds.size > 0 ? Array.from(enabledServerIds) : undefined,
-        inputFiles: inputFiles.length > 0 ? inputFiles : undefined,
-        inplace: inputFiles.length > 0 ? inplace : undefined,
+        maxToolTurns: 25,
+        enabledServers: Array.from(enabledServerIds),
+        inputFiles,
+        inplace,
       };
 
-      const result = await sidecarCall<{ runId: string }>("startRun", {
+      const run = await sidecarCall<AgentRun>("startRun", {
         config,
+        workspaceId: activeWorkspaceId ?? "",
         apiKey,
-        systemPrompt: systemPrompt.trim() || undefined,
         skillContents: skillContents.length > 0 ? skillContents : undefined,
         mcpServerConfigs: activeWorkspace?.settings.mcpServers,
       });
 
-      const now = new Date().toISOString();
-      const shellRun: AgentRun = {
-        id: result.runId,
-        workspaceId: activeWorkspaceId ?? "",
-        config,
-        status: "running",
-        startedAt: now,
-        completedAt: null,
-        output: { raw: "", chunks: [] },
-        trace: [],
-        metrics: {
-          totalTokensInput: 0,
-          totalTokensOutput: 0,
-          totalTokens: 0,
-          estimatedCostUsd: 0,
-          wallTimeMs: 0,
-          toolCallCount: 0,
-          guardianFlagCount: 0,
-        },
-        tags: [],
-        annotations: [],
-        qualityRating: null,
-      };
-      addRun(shellRun);
-      navigate(`/execution/${result.runId}`);
+      addRun(run);
+      navigate(`/execution/${run.id}`);
     } catch (err) {
       setError(String(err));
     } finally {
@@ -505,6 +515,13 @@ export function RunConfigPage() {
                 ))}
               </select>
             </div>
+            <input
+              type="text"
+              value={baseUrl}
+              onChange={(e) => setBaseUrl(e.target.value)}
+              placeholder={currentAdapter?.defaultBaseUrl ?? "API endpoint URL (leave empty for default)"}
+              className="w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-1.5 text-xs font-mono outline-none focus:border-[var(--color-accent)] text-[var(--color-text-muted)] placeholder:text-[var(--color-text-muted)]/50"
+            />
           </fieldset>
 
           {/* API Key */}

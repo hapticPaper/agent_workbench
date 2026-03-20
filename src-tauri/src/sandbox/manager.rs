@@ -7,6 +7,7 @@ use crate::error::AppError;
 use crate::sandbox::escalation::IsolationLevel;
 
 /// Result of a sandboxed process run.
+#[allow(dead_code)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SandboxResult {
     pub exit_code: Option<i32>,
@@ -17,6 +18,7 @@ pub struct SandboxResult {
 }
 
 /// Configuration for a sandbox run.
+#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct SandboxConfig {
     pub isolation: IsolationLevel,
@@ -28,6 +30,7 @@ pub struct SandboxConfig {
 }
 
 /// Trait for sandbox isolation backends.
+#[allow(dead_code)]
 pub trait SandboxBackend: Send + Sync {
     fn name(&self) -> &str;
     fn is_available(&self) -> bool;
@@ -35,10 +38,12 @@ pub trait SandboxBackend: Send + Sync {
 }
 
 /// Manages sandbox backends and dispatches runs to the appropriate one.
+#[allow(dead_code)]
 pub struct SandboxManager {
     backends: Mutex<Vec<(IsolationLevel, Box<dyn SandboxBackend>)>>,
 }
 
+#[allow(dead_code)]
 impl SandboxManager {
     pub fn new() -> Self {
         Self {

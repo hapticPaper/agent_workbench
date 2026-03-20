@@ -2,6 +2,7 @@ import type { StateCreator } from "zustand";
 import type { AppStore } from "../useAppStore";
 import type {
   AgentRun,
+  RunConfig,
   TraceEvent,
   RunMetrics,
 } from "../../../shared/types/models";
@@ -14,6 +15,8 @@ export interface ExecutionSlice {
   activeRuns: Map<string, AgentRun>;
   /** Completed runs loaded from disk. */
   savedRuns: AgentRun[];
+  /** Config from a previous run, used to populate RunConfigPage for re-runs. */
+  rerunConfig: RunConfig | null;
 
   // Mutations
   addRun: (run: AgentRun) => void;
@@ -23,6 +26,7 @@ export interface ExecutionSlice {
   updateMetrics: (runId: string, metrics: Partial<RunMetrics>) => void;
   setRunStatus: (runId: string, status: AgentRun["status"]) => void;
   setQualityRating: (runId: string, rating: number) => void;
+  setRerunConfig: (config: RunConfig | null) => void;
 
   /** Load completed runs from sidecar storage. */
   loadSavedRuns: (workspaceId?: string) => Promise<void>;
@@ -36,6 +40,7 @@ export const createExecutionSlice: StateCreator<
 > = (set, get) => ({
   activeRuns: new Map(),
   savedRuns: [],
+  rerunConfig: null,
 
   addRun: (run) =>
     set((state) => {
@@ -108,6 +113,8 @@ export const createExecutionSlice: StateCreator<
       next.set(runId, { ...run, qualityRating: rating });
       return { activeRuns: next };
     }),
+
+  setRerunConfig: (config) => set({ rerunConfig: config }),
 
   loadSavedRuns: async (workspaceId) => {
     try {

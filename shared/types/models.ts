@@ -133,18 +133,21 @@ export interface RunInputFile {
 export interface RunConfig {
   providerId: string;
   modelId: string;
+  /** Provider API base URL override (empty string = use adapter default). */
+  baseUrl: string;
   skillIds: string[];
   playbookId: string | null;
   prompt: string;
+  systemPrompt: string;
   isolationLevel: IsolationLevel;
   secretIds: string[];
-  temperature?: number;
-  maxTokens?: number;
-  enabledServers?: string[];
-  maxToolTurns?: number;
-  inputFiles?: RunInputFile[];
+  temperature: number;
+  maxTokens: number;
+  enabledServers: string[];
+  maxToolTurns: number;
+  inputFiles: RunInputFile[];
   /** If true, agent works on copies; user reviews diff and can merge back to originals. */
-  inplace?: boolean;
+  inplace: boolean;
 }
 
 export interface RunOutput {

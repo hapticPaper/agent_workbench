@@ -1,0 +1,60 @@
+<AgentDiagram
+title="News Playbook Pipeline"
+direction="LR"
+spacing="compact"
+nodes={[
+{ id: "step1", label: "Fetch", type: "input",
+description: "Daily news ingestion from multiple sources (Reuters, AP, Bloomberg, CNBC, Xinhua, Hacker News)",
+attributes: {
+env_var: "NEWS_SOURCES" #optional,
+script: "news:fetch" #new
+} },
+{ id: "step2", label: "Dedupe",
+description: "Merge and deduplicate headlines into single JSONL file",
+attributes: {
+output: "headlines.jsonl" #active
+} },
+{ id: "step3", label: "Reduce", type: "process",
+description: "Dimensionality reduction: answer ontology questions about each story (GDELT/CAMEO fields)",
+edges: [
+{ from: "step1", to: "step2" }
+],
+attributes: {
+playbook: "reduce_news.md" #new,
+baseline: "who,what,where,when,why,how,reduced" #active,
+extended: "schema_version,actor1_name,actor2_name,event_code,event_name," +
+"event_base_code,event_root_code,quad_class,action_geo," +
+"gkg_persons,gkg_organizations,gkg_locations" #new
+} },
+{ id: "step4", label: "Export Objects", type: "output",
+edges: [
+{ from: "step2", to: "step3" },
+{ from: "step3", to: "step4" }
+],
+description: "Generate RAG/vector embedding objects for downstream retrieval",
+attributes: {
+path: "content/news/<DATE>/objects/*.json" #new,
+format: "One JSON file per story with id + ontology fields only" #required
+} },
+{ id: "step5", label: "Translate", type: "process",
+edges: [
+{ from: "step3", to: "step4" },
+{ from: "step4", to: "step5" }
+],
+description: "Mirror English output into Simplified Chinese under content/chinese/news/",
+attributes: {
+optional: true, #optional
+target: "content/chinese/news/" #new
+} },
+{ id: "pr", label: "Create PR", type: "output",
+edges: [
+{ from: "step4", to: "pr" },
+{ from: "step5", to: "pr" }
+],
+description: "Open PR with title \"News: Daily digest YYYY-MM-DD\" or \"News: Hacker News digest\"",
+attributes: {
+branch: "news-digest-YYYYMMDD" #active,
+reviewers: ["hapticPaper"] #new
+} },
+]}
+/>

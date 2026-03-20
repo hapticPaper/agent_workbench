@@ -50,6 +50,7 @@ impl EscalationStateMachine {
         self.current
     }
 
+    #[allow(dead_code)]
     pub fn history(&self) -> &[EscalationEvent] {
         &self.history
     }

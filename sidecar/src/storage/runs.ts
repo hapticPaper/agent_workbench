@@ -36,6 +36,21 @@ export async function saveRun(run: AgentRun): Promise<void> {
   await writeFile(runPath(run.id), JSON.stringify(run, null, 2), "utf-8");
 }
 
+/** Apply defaults to RunConfig fields that may be missing in older persisted runs. */
+function normalizeConfig(config: AgentRun["config"]): AgentRun["config"] {
+  return {
+    ...config,
+    baseUrl: config.baseUrl ?? "",
+    systemPrompt: config.systemPrompt ?? "",
+    temperature: config.temperature ?? 1.0,
+    maxTokens: config.maxTokens ?? 4096,
+    maxToolTurns: config.maxToolTurns ?? 25,
+    enabledServers: config.enabledServers ?? [],
+    inputFiles: config.inputFiles ?? [],
+    inplace: config.inplace ?? false,
+  };
+}
+
 /**
  * Load a run by ID.
  */
@@ -44,7 +59,9 @@ export async function loadRun(runId: string): Promise<AgentRun | null> {
   if (!existsSync(path)) return null;
 
   const content = await readFile(path, "utf-8");
-  return JSON.parse(content) as AgentRun;
+  const run = JSON.parse(content) as AgentRun;
+  run.config = normalizeConfig(run.config);
+  return run;
 }
 
 /**
@@ -63,6 +80,7 @@ export async function listRuns(workspaceId?: string): Promise<AgentRun[]> {
     try {
       const content = await readFile(join(RUNS_DIR, file), "utf-8");
       const run = JSON.parse(content) as AgentRun;
+      run.config = normalizeConfig(run.config);
       if (workspaceId && run.workspaceId !== workspaceId) continue;
       runs.push(run);
     } catch {

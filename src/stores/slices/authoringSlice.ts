@@ -24,6 +24,7 @@ export interface AuthoringSlice {
   openFile: (file: OpenFile) => void;
   closeFile: (id: string) => void;
   updateFileContent: (id: string, content: string) => void;
+  markFileSaved: (id: string) => void;
 }
 
 export const createAuthoringSlice: StateCreator<
@@ -38,10 +39,17 @@ export const createAuthoringSlice: StateCreator<
   setActiveFile: (id) => set({ activeFileId: id }),
   setFileTree: (tree) => set({ fileTree: tree }),
   openFile: (file) =>
-    set((state) => ({
-      openFiles: [...state.openFiles.filter((f) => f.id !== file.id), file],
-      activeFileId: file.id,
-    })),
+    set((state) => {
+      const existing = state.openFiles.find((f) => f.id === file.id);
+      // If already open, just switch to it — preserve any unsaved edits
+      if (existing) {
+        return { activeFileId: file.id };
+      }
+      return {
+        openFiles: [...state.openFiles, file],
+        activeFileId: file.id,
+      };
+    }),
   closeFile: (id) =>
     set((state) => ({
       openFiles: state.openFiles.filter((f) => f.id !== id),
@@ -54,6 +62,12 @@ export const createAuthoringSlice: StateCreator<
     set((state) => ({
       openFiles: state.openFiles.map((f) =>
         f.id === id ? { ...f, content, isDirty: true } : f,
+      ),
+    })),
+  markFileSaved: (id) =>
+    set((state) => ({
+      openFiles: state.openFiles.map((f) =>
+        f.id === id ? { ...f, isDirty: false } : f,
       ),
     })),
 });
