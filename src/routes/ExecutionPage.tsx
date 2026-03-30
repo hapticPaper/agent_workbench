@@ -358,12 +358,13 @@ function RunDetail({ runId }: { runId: string }) {
     setCompilingFile(false);
   }, []);
 
-  // Auto-compile response when run completes
+  // Auto-compile response when run completes, and switch to rendered view
   useEffect(() => {
     if (run?.status === "completed" && run.output.raw.trim()) {
       compileResponse(run.output.raw);
+      if (!hasFileOutputs) setResponseMode("rendered");
     }
-  }, [run?.status, run?.output.raw, compileResponse]);
+  }, [run?.status, run?.output.raw, compileResponse, hasFileOutputs]);
 
   // Auto-compile file output when available
   useEffect(() => {
@@ -478,87 +479,15 @@ function RunDetail({ runId }: { runId: string }) {
         )}
       </div>
 
-      {/* Body — panels + sidebar */}
+      {/* Body — content + sidebar */}
       <div className="flex flex-1 overflow-hidden">
-        {/* Content panels — 2 or 3 columns depending on file outputs */}
-        <div className={`flex flex-1 overflow-hidden ${hasFileOutputs ? "" : ""}`}>
-
-          {/* Response panel — hidden when file outputs exist (rendered file is the primary view) */}
-          <div className={`flex flex-col overflow-hidden border-r border-[var(--color-border)] ${hasFileOutputs ? "hidden" : "flex-1"}`}>
-            <div className="flex items-center gap-1 border-b border-[var(--color-border)] px-3 py-1.5">
-              <button
-                onClick={() => setResponseMode("raw")}
-                className={`flex items-center gap-1 rounded px-2 py-1 text-xs transition-colors ${
-                  responseMode === "raw"
-                    ? "bg-[var(--color-accent)]/10 text-[var(--color-accent)]"
-                    : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
-                }`}
-              >
-                <Code className="h-3 w-3" /> Response
-              </button>
-              {run.output.raw.trim() && (
-                <button
-                  onClick={() => setResponseMode("rendered")}
-                  className={`flex items-center gap-1 rounded px-2 py-1 text-xs transition-colors ${
-                    responseMode === "rendered"
-                      ? "bg-[var(--color-accent)]/10 text-[var(--color-accent)]"
-                      : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
-                  }`}
-                >
-                  <Eye className="h-3 w-3" /> Rendered
-                </button>
-              )}
-            </div>
-
-            {responseMode === "raw" ? (
-              <pre
-                ref={outputRef}
-                className="flex-1 overflow-auto whitespace-pre-wrap p-4 font-mono text-sm leading-relaxed text-[var(--color-text)]"
-              >
-                {run.output.raw || (
-                  <span className="text-[var(--color-text-muted)]">
-                    {isActive ? "Waiting for output..." : "No streamed output"}
-                  </span>
-                )}
-                {isActive && (
-                  <span className="animate-pulse text-[var(--color-accent)]">█</span>
-                )}
-              </pre>
-            ) : (
-              <div className="flex-1 overflow-auto p-4">
-                {compilingResponse ? (
-                  <p className="text-sm text-[var(--color-text-muted)]">Compiling MDX...</p>
-                ) : responseMdx.error ? (
-                  <div className="rounded-lg border border-[var(--color-error)]/30 bg-[var(--color-error)]/5 p-4">
-                    <p className="mb-2 text-sm font-medium text-[var(--color-error)]">MDX Compilation Error</p>
-                    <pre className="whitespace-pre-wrap font-mono text-xs text-[var(--color-error)]/80">
-                      {responseMdx.error}
-                    </pre>
-                  </div>
-                ) : responseMdx.Component ? (
-                  <ErrorBoundary>
-                    <div className="prose prose-invert max-w-none text-sm text-[var(--color-text)]">
-                      <responseMdx.Component />
-                    </div>
-                  </ErrorBoundary>
-                ) : (
-                  <p className="text-sm text-[var(--color-text-muted)]">
-                    {isActive ? "Output will compile when the run completes." : "No output to render."}
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* File output panel — rendered view, falls back to raw source on error */}
-          {hasFileOutputs && (
-            <div className="flex flex-1 flex-col overflow-hidden border-r border-[var(--color-border)]">
-              <div className="flex items-center gap-1 border-b border-[var(--color-border)] px-3 py-1.5">
-                {fileMdx.Component ? (
-                  <Eye className="h-3 w-3 text-[var(--color-accent)]" />
-                ) : (
-                  <FileText className="h-3 w-3 text-[var(--color-accent)]" />
-                )}
+        {/* Main content panel */}
+        <div className="flex flex-1 flex-col overflow-hidden border-r border-[var(--color-border)]">
+          {/* Toolbar */}
+          <div className="flex items-center gap-1 border-b border-[var(--color-border)] px-3 py-1.5">
+            {hasFileOutputs ? (
+              <>
+                <Eye className="h-3 w-3 text-[var(--color-accent)]" />
                 {fileOutputs.length === 1 ? (
                   <span className="truncate text-xs font-medium text-[var(--color-text)]">
                     {selectedFile?.fileName}
@@ -581,7 +510,7 @@ function RunDetail({ runId }: { runId: string }) {
                   )}
                   {!compilingFile && fileMdx.error && (
                     <span className="flex items-center gap-1 text-[10px] text-[var(--color-error)]">
-                      <AlertTriangle className="h-3 w-3" /> Render failed — showing source
+                      <AlertTriangle className="h-3 w-3" /> Render failed
                     </span>
                   )}
                   {savedPath && (
@@ -600,26 +529,93 @@ function RunDetail({ runId }: { runId: string }) {
                     Save
                   </button>
                 </div>
-              </div>
-              <div className="flex-1 overflow-auto p-4">
-                {compilingFile ? (
-                  <p className="text-sm text-[var(--color-text-muted)]">Compiling MDX...</p>
-                ) : fileMdx.Component ? (
-                  <ErrorBoundary>
-                    <div className="prose prose-invert max-w-none text-sm text-[var(--color-text)]">
-                      <fileMdx.Component />
-                    </div>
-                  </ErrorBoundary>
-                ) : fileMdx.error ? (
-                  <pre className="flex-1 overflow-auto whitespace-pre-wrap font-mono text-xs leading-relaxed text-[var(--color-text)]">
-                    {selectedFile?.content ?? "No file content"}
-                  </pre>
-                ) : (
-                  <p className="text-sm text-[var(--color-text-muted)]">
-                    Waiting for compilation...
-                  </p>
+              </>
+            ) : (
+              <>
+                <button
+                  onClick={() => setResponseMode("raw")}
+                  className={`flex items-center gap-1 rounded px-2 py-1 text-xs transition-colors ${
+                    responseMode === "raw"
+                      ? "bg-[var(--color-accent)]/10 text-[var(--color-accent)]"
+                      : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+                  }`}
+                >
+                  <Code className="h-3 w-3" /> Response
+                </button>
+                {run.output.raw.trim() && (
+                  <button
+                    onClick={() => setResponseMode("rendered")}
+                    className={`flex items-center gap-1 rounded px-2 py-1 text-xs transition-colors ${
+                      responseMode === "rendered"
+                        ? "bg-[var(--color-accent)]/10 text-[var(--color-accent)]"
+                        : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+                    }`}
+                  >
+                    <Eye className="h-3 w-3" /> Rendered
+                  </button>
                 )}
-              </div>
+              </>
+            )}
+          </div>
+
+          {/* Content area */}
+          {hasFileOutputs ? (
+            /* File output: rendered MDX, falls back to raw source on error */
+            <div className="flex-1 overflow-auto p-4">
+              {compilingFile ? (
+                <p className="text-sm text-[var(--color-text-muted)]">Compiling MDX...</p>
+              ) : fileMdx.Component ? (
+                <ErrorBoundary>
+                  <div className="prose prose-invert max-w-none text-sm text-[var(--color-text)]">
+                    <fileMdx.Component />
+                  </div>
+                </ErrorBoundary>
+              ) : fileMdx.error ? (
+                <pre className="whitespace-pre-wrap font-mono text-xs leading-relaxed text-[var(--color-text)]">
+                  {selectedFile?.content ?? "No file content"}
+                </pre>
+              ) : (
+                <p className="text-sm text-[var(--color-text-muted)]">Waiting for compilation...</p>
+              )}
+            </div>
+          ) : responseMode === "raw" ? (
+            /* Streamed response: raw text */
+            <pre
+              ref={outputRef}
+              className="flex-1 overflow-auto whitespace-pre-wrap p-4 font-mono text-sm leading-relaxed text-[var(--color-text)]"
+            >
+              {run.output.raw || (
+                <span className="italic text-[var(--color-text-muted)]">
+                  {isActive ? "Waiting for output..." : "The agent produced no text output. Check the trace for tool call details."}
+                </span>
+              )}
+              {isActive && (
+                <span className="animate-pulse text-[var(--color-accent)]">█</span>
+              )}
+            </pre>
+          ) : (
+            /* Streamed response: rendered MDX */
+            <div className="flex-1 overflow-auto p-4">
+              {compilingResponse ? (
+                <p className="text-sm text-[var(--color-text-muted)]">Compiling MDX...</p>
+              ) : responseMdx.error ? (
+                <div className="rounded-lg border border-[var(--color-error)]/30 bg-[var(--color-error)]/5 p-4">
+                  <p className="mb-2 text-sm font-medium text-[var(--color-error)]">MDX Compilation Error</p>
+                  <pre className="whitespace-pre-wrap font-mono text-xs text-[var(--color-error)]/80">
+                    {responseMdx.error}
+                  </pre>
+                </div>
+              ) : responseMdx.Component ? (
+                <ErrorBoundary>
+                  <div className="prose prose-invert max-w-none text-sm text-[var(--color-text)]">
+                    <responseMdx.Component />
+                  </div>
+                </ErrorBoundary>
+              ) : (
+                <p className="text-sm text-[var(--color-text-muted)]">
+                  {isActive ? "Output will compile when the run completes." : "No output to render."}
+                </p>
+              )}
             </div>
           )}
         </div>

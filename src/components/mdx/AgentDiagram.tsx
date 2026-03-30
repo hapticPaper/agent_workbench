@@ -217,36 +217,47 @@ function DiagramCanvas({
     if (!engine || !model) return;
 
     const timer = setTimeout(() => {
-      // Compute bounding box of all nodes (the library's zoomToFit is broken)
       const nodeArr = Object.values(model.getNodes()) as any[];
       if (nodeArr.length === 0) return;
 
+      // Compute bounding box from node positions.
+      // At this point zoom is 100%, so getBoundingClientRect gives true pixel sizes.
+      const currentZoom = model.getZoomLevel() / 100;
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+
       for (const node of nodeArr) {
         const pos = node.getPosition();
         const el = document.querySelector(`[data-nodeid="${node.getID()}"]`);
-        const w = el ? el.getBoundingClientRect().width / (model.getZoomLevel() / 100) : 200;
-        const h = el ? el.getBoundingClientRect().height / (model.getZoomLevel() / 100) : 150;
+        const w = el ? el.getBoundingClientRect().width / currentZoom : 250;
+        const h = el ? el.getBoundingClientRect().height / currentZoom : 150;
         minX = Math.min(minX, pos.x);
         minY = Math.min(minY, pos.y);
         maxX = Math.max(maxX, pos.x + w);
         maxY = Math.max(maxY, pos.y + h);
       }
 
-      const PADDING = 40;
-      const diagramW = maxX - minX + PADDING * 2;
-      const diagramH = maxY - minY + PADDING * 2;
+      const PAD = 30;
+      const contentW = maxX - minX + PAD * 2;
+      const contentH = maxY - minY + PAD * 2;
 
       const canvas = engine.getCanvas();
       if (!canvas) return;
       const viewW = canvas.clientWidth;
       const viewH = canvas.clientHeight;
 
-      const zoom = Math.min(viewW / diagramW, viewH / diagramH, 1) * 100;
-      const offsetX = (viewW - diagramW * (zoom / 100)) / 2 - minX * (zoom / 100) + PADDING * (zoom / 100);
-      const offsetY = (viewH - diagramH * (zoom / 100)) / 2 - minY * (zoom / 100) + PADDING * (zoom / 100);
+      // Zoom: fit content into viewport, never zoom above 100%
+      const zoomPct = Math.min(viewW / contentW, viewH / contentH, 1) * 100;
+      const z = zoomPct / 100;
 
-      model.setZoomLevel(zoom);
+      // Offset: translate so the content bounding box is centered in the viewport.
+      // Canvas renders at: screenX = pos.x * z + offsetX
+      // We want the content center at the viewport center.
+      const contentCenterX = (minX + maxX) / 2;
+      const contentCenterY = (minY + maxY) / 2;
+      const offsetX = viewW / 2 - contentCenterX * z;
+      const offsetY = viewH / 2 - contentCenterY * z;
+
+      model.setZoomLevel(zoomPct);
       model.setOffset(offsetX, offsetY);
       engine.repaintCanvas();
 
@@ -259,7 +270,7 @@ function DiagramCanvas({
         }
       }
       engine.repaintCanvas();
-    }, 200);
+    }, 250);
 
     return () => clearTimeout(timer);
   }, [engine, model]);
