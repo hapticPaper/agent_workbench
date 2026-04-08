@@ -156,14 +156,28 @@ class McpClientManager {
         arguments: args,
       });
 
-      const contentParts = (result.content ?? []) as Array<{ type: string; text?: string }>;
-      const text = contentParts
-        .filter((c) => c.type === "text")
-        .map((c) => c.text ?? "")
-        .join("\n");
+      const contentParts = (result.content ?? []) as Array<{
+        type: string;
+        text?: string;
+        data?: string;
+        mimeType?: string;
+      }>;
+      const pieces: string[] = [];
+      for (const part of contentParts) {
+        if (part.type === "text" && part.text) {
+          pieces.push(part.text);
+        } else if (part.type === "image") {
+          // Describe the image so text-only models know it exists
+          pieces.push(`[Image: ${part.mimeType ?? "image/png"}]`);
+        } else if (part.type === "resource" || part.type === "blob") {
+          pieces.push(`[Resource: ${part.mimeType ?? "unknown"}]`);
+        } else {
+          pieces.push(JSON.stringify(part));
+        }
+      }
 
       return {
-        content: text || JSON.stringify(result.content),
+        content: pieces.join("\n") || JSON.stringify(result.content),
         isError: result.isError === true,
       };
     }

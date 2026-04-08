@@ -29,6 +29,8 @@ import {
   RotateCw,
   FileText,
   Download,
+  Pencil,
+  Tag,
 } from "lucide-react";
 
 // ── Helpers ──────────────────────────────────────────────────────────
@@ -114,11 +116,20 @@ function RunsList() {
               >
                 <RunStatusIcon status={run.status} />
                 <div className="flex-1 min-w-0">
-                  <div className="text-sm font-medium text-[var(--color-text)]">
-                    {run.config.providerId}/{run.config.modelId}
-                  </div>
+                  {run.label ? (
+                    <div className="flex items-center gap-1.5 text-sm font-medium text-[var(--color-text)]">
+                      <Tag className="h-3 w-3 shrink-0 text-[var(--color-accent)]" />
+                      {run.label}
+                    </div>
+                  ) : (
+                    <div className="text-sm font-medium text-[var(--color-text)]">
+                      {run.config.providerId}/{run.config.modelId}
+                    </div>
+                  )}
                   <div className="mt-0.5 truncate text-xs text-[var(--color-text-muted)]">
-                    {run.config.prompt || "(skill-only run)"}
+                    {run.label
+                      ? `${run.config.providerId}/${run.config.modelId}`
+                      : run.config.prompt || "(skill-only run)"}
                   </div>
                 </div>
                 <div className="shrink-0 text-right text-xs text-[var(--color-text-muted)]">
@@ -306,6 +317,7 @@ function RunDetail({ runId }: { runId: string }) {
   const activeRun = useAppStore((s) => s.activeRuns.get(runId));
   const savedRuns = useAppStore((s) => s.savedRuns);
   const addRun = useAppStore((s) => s.addRun);
+  const setRunLabel = useAppStore((s) => s.setRunLabel);
 
   const run = activeRun ?? savedRuns.find((r) => r.id === runId);
 
@@ -314,6 +326,10 @@ function RunDetail({ runId }: { runId: string }) {
       addRun(run);
     }
   }, [activeRun, run, addRun]);
+
+  const [editingLabel, setEditingLabel] = useState(false);
+  const [labelDraft, setLabelDraft] = useState("");
+  const labelInputRef = useRef<HTMLInputElement>(null);
 
   const [expandedTraces, setExpandedTraces] = useState<Set<string>>(new Set());
   const [responseMode, setResponseMode] = useState<"raw" | "rendered">("raw");
@@ -451,7 +467,7 @@ function RunDetail({ runId }: { runId: string }) {
         >
           <ArrowLeft className="h-4 w-4" />
         </button>
-        <div className="flex-1">
+        <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 text-sm">
             <span className={statusColor[run.status] ?? ""}>
               {run.status.toUpperCase()}
@@ -460,6 +476,53 @@ function RunDetail({ runId }: { runId: string }) {
             <span className="text-[var(--color-text-muted)]">
               {run.config.providerId}/{run.config.modelId}
             </span>
+          </div>
+          {/* Editable label */}
+          <div className="mt-0.5 flex items-center gap-1.5">
+            {editingLabel ? (
+              <input
+                ref={labelInputRef}
+                value={labelDraft}
+                onChange={(e) => setLabelDraft(e.target.value)}
+                onBlur={() => {
+                  setRunLabel(runId, labelDraft.trim());
+                  setEditingLabel(false);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    setRunLabel(runId, labelDraft.trim());
+                    setEditingLabel(false);
+                  } else if (e.key === "Escape") {
+                    setEditingLabel(false);
+                  }
+                }}
+                placeholder="Add a label..."
+                className="w-64 rounded border border-[var(--color-accent)] bg-transparent px-1.5 py-0.5 text-xs text-[var(--color-text)] outline-none"
+                autoFocus
+              />
+            ) : (
+              <button
+                onClick={() => {
+                  setLabelDraft(run.label ?? "");
+                  setEditingLabel(true);
+                }}
+                className="flex items-center gap-1 rounded px-1 py-0.5 text-xs text-[var(--color-text-muted)] hover:bg-[var(--color-bg-secondary)] hover:text-[var(--color-text)]"
+                title="Edit label"
+              >
+                {run.label ? (
+                  <>
+                    <Tag className="h-3 w-3 text-[var(--color-accent)]" />
+                    <span className="text-[var(--color-text)]">{run.label}</span>
+                    <Pencil className="h-2.5 w-2.5 opacity-0 group-hover:opacity-100" />
+                  </>
+                ) : (
+                  <>
+                    <Tag className="h-3 w-3" />
+                    <span className="italic">Add label...</span>
+                  </>
+                )}
+              </button>
+            )}
           </div>
         </div>
         {isActive ? (

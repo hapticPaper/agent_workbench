@@ -47,6 +47,8 @@ export interface GuardianRule {
 export interface AdapterEvent {
   type: "text" | "tool_call" | "tool_result" | "error" | "done";
   content?: string;
+  /** True when content is model reasoning/thinking (e.g. Qwen reasoning_content). */
+  reasoning?: boolean;
   toolName?: string;
   toolInput?: Record<string, unknown>;
   /** Unique ID for this tool call, used to match results in multi-turn. */

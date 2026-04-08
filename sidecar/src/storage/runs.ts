@@ -61,6 +61,7 @@ export async function loadRun(runId: string): Promise<AgentRun | null> {
   const content = await readFile(path, "utf-8");
   const run = JSON.parse(content) as AgentRun;
   run.config = normalizeConfig(run.config);
+  run.label = run.label ?? "";
   return run;
 }
 
@@ -81,6 +82,7 @@ export async function listRuns(workspaceId?: string): Promise<AgentRun[]> {
       const content = await readFile(join(RUNS_DIR, file), "utf-8");
       const run = JSON.parse(content) as AgentRun;
       run.config = normalizeConfig(run.config);
+      run.label = run.label ?? "";
       if (workspaceId && run.workspaceId !== workspaceId) continue;
       runs.push(run);
     } catch {
@@ -111,6 +113,7 @@ export async function deleteRun(runId: string): Promise<boolean> {
 export async function updateRunMeta(
   runId: string,
   updates: {
+    label?: string;
     tags?: string[];
     qualityRating?: number | null;
     annotations?: AgentRun["annotations"];
@@ -119,6 +122,7 @@ export async function updateRunMeta(
   const run = await loadRun(runId);
   if (!run) return null;
 
+  if (updates.label !== undefined) run.label = updates.label;
   if (updates.tags !== undefined) run.tags = updates.tags;
   if (updates.qualityRating !== undefined) run.qualityRating = updates.qualityRating;
   if (updates.annotations !== undefined) run.annotations = updates.annotations;

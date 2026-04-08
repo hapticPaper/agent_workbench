@@ -231,6 +231,9 @@ export function RunConfigPage() {
   const [inputFiles, setInputFiles] = useState<RunInputFile[]>(rc?.inputFiles ?? []);
   const [inplace, setInplace] = useState(rc?.inplace ?? false);
 
+  // Run label
+  const [label, setLabel] = useState("");
+
   const [launching, setLaunching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showAdvanced, setShowAdvanced] = useState(
@@ -250,10 +253,25 @@ export function RunConfigPage() {
       .catch((err) => setError(`Failed to list adapters: ${err}`));
   }, []);
 
-  // Load models dynamically when provider or secret changes — respects rerun modelId
+  // Custom endpoint: only applied when user clicks "Connect".
+  const [committedBaseUrl, setCommittedBaseUrl] = useState(baseUrl);
+  const connectEndpoint = () => {
+    // Normalize protocol casing (e.g. "Https://" → "https://")
+    const normalized = baseUrl.replace(/^[a-zA-Z]+:\/\//, (m) => m.toLowerCase());
+    setBaseUrl(normalized);
+    setCommittedBaseUrl(normalized);
+  };
+  const disconnectEndpoint = () => {
+    setBaseUrl("");
+    setCommittedBaseUrl("");
+  };
+
+  // Load models dynamically when provider, secret, or baseUrl changes.
+  // Uses a staleness flag so old in-flight requests don't clobber newer results.
   useEffect(() => {
     if (!providerId) return;
 
+    let stale = false;
     setLoadingModels(true);
 
     const fetchModels = async () => {
@@ -268,12 +286,13 @@ export function RunConfigPage() {
       return sidecarCall<AdapterModelInfo[]>("listModels", {
         providerId,
         apiKey,
-        baseUrl: baseUrl || undefined,
+        baseUrl: committedBaseUrl || undefined,
       });
     };
 
     fetchModels()
       .then((fetched) => {
+        if (stale) return;
         setModels(fetched);
         // Only auto-select first model if current modelId isn't in the list
         if (fetched.length > 0 && !fetched.find((m) => m.id === modelId)) {
@@ -281,11 +300,16 @@ export function RunConfigPage() {
         }
       })
       .catch((err) => {
+        if (stale) return;
         setModels([]);
         setError(`Failed to list models: ${err}`);
       })
-      .finally(() => setLoadingModels(false));
-  }, [providerId, selectedSecretId, baseUrl]);
+      .finally(() => {
+        if (!stale) setLoadingModels(false);
+      });
+
+    return () => { stale = true; };
+  }, [providerId, selectedSecretId, committedBaseUrl]);
 
   // Load skills when workspace changes — respects rerun skill selection
   useEffect(() => {
@@ -308,25 +332,32 @@ export function RunConfigPage() {
       .catch((err) => setError(`Failed to list skills: ${err}`));
   }, [activeWorkspace?.settings.rootPath]);
 
-  // Load connected MCP servers — respects rerun server selection
+  // Load connected + builtin MCP servers — respects rerun server selection
   useEffect(() => {
-    sidecarCall<string[]>("mcpListConnected")
-      .then(async (ids) => {
-        if (ids.length === 0) return;
-        const servers: { id: string; name: string; toolCount: number }[] = [];
-        for (const id of ids) {
-          const tools = await sidecarCall<any[]>("mcpListTools", { serverIds: [id] });
-          servers.push({ id, name: id, toolCount: tools.length });
+    Promise.all([
+      sidecarCall<string[]>("mcpListConnected"),
+      sidecarCall<{ id: string; name: string }[]>("mcpListBuiltin").catch(() => []),
+    ]).then(async ([connectedIds, builtins]) => {
+      const servers: { id: string; name: string; toolCount: number }[] = [];
+      // Connected servers — we can count their tools
+      for (const id of connectedIds) {
+        const tools = await sidecarCall<any[]>("mcpListTools", { serverIds: [id] });
+        servers.push({ id, name: id, toolCount: tools.length });
+      }
+      // Builtin servers not yet connected (e.g. playwright — connects on-demand)
+      for (const b of builtins) {
+        if (!connectedIds.includes(b.id)) {
+          servers.push({ id: b.id, name: b.name, toolCount: 0 });
         }
-        setMcpServers(servers);
-        // Only auto-enable all if no servers were pre-selected (not a rerun)
-        if (enabledServerIds.size === 0) {
-          setEnabledServerIds(new Set(ids));
-        }
-      })
-      .catch(() => {
-        // MCP not configured — that's fine
-      });
+      }
+      setMcpServers(servers);
+      // Auto-enable all by default
+      if (enabledServerIds.size === 0) {
+        setEnabledServerIds(new Set(servers.map((s) => s.id)));
+      }
+    }).catch(() => {
+      // MCP not configured — that's fine
+    });
   }, []);
 
   // Auto-select first secret when secrets become available
@@ -419,6 +450,7 @@ export function RunConfigPage() {
         config,
         workspaceId: activeWorkspaceId ?? "",
         apiKey,
+        label: label.trim() || undefined,
         skillContents: skillContents.length > 0 ? skillContents : undefined,
         mcpServerConfigs: activeWorkspace?.settings.mcpServers,
       });
@@ -481,6 +513,20 @@ export function RunConfigPage() {
             </div>
           )}
 
+          {/* Run Label */}
+          <fieldset className="space-y-2">
+            <legend className="text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
+              Label
+            </legend>
+            <input
+              type="text"
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+              placeholder="e.g. Numerai pipeline v2, baseline comparison..."
+              className="w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-2 text-sm outline-none placeholder:text-[var(--color-text-muted)]/50 focus:border-[var(--color-accent)]"
+            />
+          </fieldset>
+
           {/* Provider + Model */}
           <fieldset className="space-y-3">
             <legend className="text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
@@ -515,13 +561,33 @@ export function RunConfigPage() {
                 ))}
               </select>
             </div>
-            <input
-              type="text"
-              value={baseUrl}
-              onChange={(e) => setBaseUrl(e.target.value)}
-              placeholder={currentAdapter?.defaultBaseUrl ?? "API endpoint URL (leave empty for default)"}
-              className="w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-1.5 text-xs font-mono outline-none focus:border-[var(--color-accent)] text-[var(--color-text-muted)] placeholder:text-[var(--color-text-muted)]/50"
-            />
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={baseUrl}
+                onChange={(e) => setBaseUrl(e.target.value)}
+                placeholder={currentAdapter?.defaultBaseUrl ?? "Custom endpoint URL"}
+                className="w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-1.5 text-xs font-mono outline-none focus:border-[var(--color-accent)] text-[var(--color-text)] placeholder:text-[var(--color-text-muted)]/50"
+              />
+              {committedBaseUrl ? (
+                <button
+                  type="button"
+                  onClick={disconnectEndpoint}
+                  className="shrink-0 rounded border border-[var(--color-error)]/40 px-3 py-1.5 text-xs font-medium text-[var(--color-error)] hover:bg-[var(--color-error)]/10"
+                >
+                  Reset
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={connectEndpoint}
+                  disabled={!baseUrl.trim() || loadingModels}
+                  className="shrink-0 rounded bg-[var(--color-accent)] px-3 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-40"
+                >
+                  {loadingModels ? "…" : "Connect"}
+                </button>
+              )}
+            </div>
           </fieldset>
 
           {/* API Key */}

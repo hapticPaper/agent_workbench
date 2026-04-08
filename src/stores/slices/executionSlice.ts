@@ -26,6 +26,7 @@ export interface ExecutionSlice {
   updateMetrics: (runId: string, metrics: Partial<RunMetrics>) => void;
   setRunStatus: (runId: string, status: AgentRun["status"]) => void;
   setQualityRating: (runId: string, rating: number) => void;
+  setRunLabel: (runId: string, label: string) => void;
   setRerunConfig: (config: RunConfig | null) => void;
 
   /** Load completed runs from sidecar storage. */
@@ -113,6 +114,27 @@ export const createExecutionSlice: StateCreator<
       next.set(runId, { ...run, qualityRating: rating });
       return { activeRuns: next };
     }),
+
+  setRunLabel: (runId, label) => {
+    set((state) => {
+      const run = state.activeRuns.get(runId);
+      if (run) {
+        const next = new Map(state.activeRuns);
+        next.set(runId, { ...run, label });
+        return { activeRuns: next };
+      }
+      // Also update in savedRuns
+      const idx = state.savedRuns.findIndex((r) => r.id === runId);
+      if (idx >= 0) {
+        const next = [...state.savedRuns];
+        next[idx] = { ...next[idx], label };
+        return { savedRuns: next };
+      }
+      return {};
+    });
+    // Persist to disk
+    sidecarCall("updateRunMeta", { runId, label }).catch(() => {});
+  },
 
   setRerunConfig: (config) => set({ rerunConfig: config }),
 

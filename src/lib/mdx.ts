@@ -55,27 +55,122 @@ function stripReasoningBlocks(source: string): string {
   return result.trim();
 }
 
+/**
+ * Unwrap ```mdx fences that DON'T contain JSX components — these are
+ * just markdown the model wrapped in a fence for clarity. Fences that
+ * contain JSX components are left intact so `splitIntoSegments` can
+ * extract them as JSX blocks (see `extractMdxFencedSegments`).
+ */
 function unwrapMdxCodeFences(source: string): string {
-  let result = source;
-  result = result.replace(/```mdx\s*\n([\s\S]*?)```/gi, "$1");
-
-  const firstComponentIdx = result.search(/<[A-Z]/);
-  const firstHeadingIdx = result.search(/^#\s/m);
-  const firstMdxElement = Math.min(
-    firstComponentIdx >= 0 ? firstComponentIdx : Infinity,
-    firstHeadingIdx >= 0 ? firstHeadingIdx : Infinity,
-  );
-  if (firstMdxElement > 0 && firstMdxElement < Infinity) {
-    const preamble = result.slice(0, firstMdxElement);
-    if (!/<[A-Z]/.test(preamble) && preamble.split("\n").length <= 5) {
-      result = result.slice(firstMdxElement);
-    }
-  }
-  return result;
+  return source.replace(/```mdx\s*\n([\s\S]*?)```/gi, (_match, inner: string) => {
+    // If the fenced block contains JSX components, keep it fenced —
+    // splitIntoSegments will handle it
+    if (/<[A-Z]/.test(inner)) return _match;
+    // Plain markdown inside ```mdx — just unwrap
+    return inner;
+  });
 }
 
 function stripHtmlComments(source: string): string {
   return source.replace(/<!--[\s\S]*?-->/g, "");
+}
+
+/**
+ * Strip bare HTML wrapper tags (<div>, <span>, <section>, etc.) that models
+ * sometimes emit around MDX content. These break the MDX parser when they
+ * appear as orphaned tags or when they wrap JSX components inside what the
+ * segment splitter treats as markdown.
+ *
+ * We only strip tags that are NOT self-closing and have no props (or only
+ * className), so we don't accidentally remove meaningful component markup.
+ */
+function stripHtmlWrapperTags(source: string): string {
+  // Remove opening and closing tags for common HTML wrapper elements
+  // that have no props or only className/style
+  return source.replace(
+    /^\s*<\/?(div|span|section|article|main|header|footer)(\s+(?:className|class|style)="[^"]*")?\s*>\s*$/gm,
+    "",
+  );
+}
+
+/**
+ * Fix multiline string literals in JSX props. Models sometimes produce:
+ *   children: "line1
+ *              line2"
+ * which is invalid JS (bare newlines in double-quoted strings). We replace
+ * the newlines with `\n` escape sequences so acorn can parse them.
+ */
+function fixMultilineStringsInJsx(source: string): string {
+  // Match double-quoted strings that span multiple lines within JSX blocks.
+  // We look for a quote that opens on one line and doesn't close until a later line.
+  return source.replace(
+    /(<[A-Z][A-Za-z]*[\s\S]*?(?:\/>|<\/[A-Z][A-Za-z]*>))/g,
+    (jsxBlock) => {
+      // Within JSX, find strings that contain raw newlines
+      // Use a state machine approach since regex alone can't handle nested quotes
+      const chars = [...jsxBlock];
+      const result: string[] = [];
+      let inString: string | null = null; // the quote char, or null
+
+      for (let i = 0; i < chars.length; i++) {
+        const ch = chars[i];
+
+        if (inString) {
+          if (ch === "\\") {
+            // Escaped character — keep both
+            result.push(ch);
+            i++;
+            if (i < chars.length) result.push(chars[i]);
+            continue;
+          }
+          if (ch === inString) {
+            // End of string
+            inString = null;
+            result.push(ch);
+            continue;
+          }
+          if (ch === "\n") {
+            // Bare newline inside string — escape it
+            result.push("\\n");
+            continue;
+          }
+          result.push(ch);
+        } else {
+          if (ch === '"' || ch === "'") {
+            inString = ch;
+          }
+          result.push(ch);
+        }
+      }
+      return result.join("");
+    },
+  );
+}
+
+/**
+ * Escape bare `&` inside JSX string props across multi-line component blocks.
+ * Only operates within JSX segments (between `<Component` and `/>` or `</Component>`),
+ * so markdown prose is untouched.
+ */
+function escapeAmpersandsInJsx(source: string): string {
+  // Process only within JSX segments identified by the segment splitter logic:
+  // lines starting with <UpperCase through the closing /> or </Tag>
+  return source.replace(
+    /(<[A-Z][A-Za-z]*[\s\S]*?(?:\/>|<\/[A-Z][A-Za-z]*>))/g,
+    (jsxBlock) => {
+      // Within the JSX block, fix & inside quoted strings
+      return jsxBlock.replace(
+        /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g,
+        (quoted) => {
+          const quote = quoted[0];
+          const inner = quoted.slice(1, -1);
+          const fixed = inner.replace(/&(?!(?:#\d+|#x[\da-fA-F]+|[a-zA-Z]\w*);)/g, "&amp;");
+          if (fixed === inner) return quoted;
+          return quote + fixed + quote;
+        },
+      );
+    },
+  );
 }
 
 /**
@@ -181,17 +276,74 @@ interface Segment {
 }
 
 /**
+ * Pre-split: extract ```mdx fenced blocks that contain JSX components.
+ * Returns alternating segments — markdown (outside fences) and jsx (inside).
+ * The jsx segments have fences stripped so they're ready for compilation.
+ */
+function extractMdxFencedSegments(source: string): Segment[] {
+  const fenceRe = /```mdx\s*\n([\s\S]*?)```/gi;
+  const segments: Segment[] = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = fenceRe.exec(source)) !== null) {
+    const inner = match[1];
+    if (!/<[A-Z]/.test(inner)) continue;
+
+    if (match.index > lastIndex) {
+      segments.push({ type: "markdown", content: source.slice(lastIndex, match.index) });
+    }
+    segments.push({ type: "jsx", content: inner.trim() });
+    lastIndex = match.index + match[0].length;
+  }
+
+  if (lastIndex < source.length) {
+    segments.push({ type: "markdown", content: source.slice(lastIndex) });
+  }
+
+  return segments.length > 0 ? segments : [{ type: "markdown", content: source }];
+}
+
+/**
  * Split source into alternating markdown and JSX segments.
  * JSX segments are complete component blocks — either:
  *   - <Component ...>children</Component>
  *   - <Component ... /> (self-closing, possibly multi-line)
+ *
+ * Also respects ```mdx fences: content inside a fence with JSX
+ * components is treated as a single JSX segment.
  */
 function splitIntoSegments(source: string): Segment[] {
+  const preSplit = extractMdxFencedSegments(source);
+
+  if (preSplit.length > 1 || (preSplit.length === 1 && preSplit[0].type === "jsx")) {
+    const result: Segment[] = [];
+    for (const seg of preSplit) {
+      if (seg.type === "jsx") {
+        result.push(...splitLines(seg.content));
+      } else {
+        const trimmed = seg.content.trim();
+        if (trimmed) {
+          result.push(...splitLines(trimmed));
+        }
+      }
+    }
+    return result;
+  }
+
+  return splitLines(source);
+}
+
+/** Line-level segment splitting (the original algorithm). */
+function splitLines(source: string): Segment[] {
   const segments: Segment[] = [];
   const lines = source.split("\n");
   let current: string[] = [];
   let inJsx = false;
   let jsxTag = "";
+  /** true when the opening line has `>` (paired tag with children),
+   *  false when props span multiple lines (self-closing). */
+  let pairedTag = false;
 
   const flushMarkdown = () => {
     if (current.length > 0) {
@@ -207,6 +359,7 @@ function splitIntoSegments(source: string): Segment[] {
     }
     inJsx = false;
     jsxTag = "";
+    pairedTag = false;
   };
 
   for (const line of lines) {
@@ -231,8 +384,15 @@ function splitIntoSegments(source: string): Segment[] {
           flushJsx();
           continue;
         }
-        // Opening tag with > but no close yet — paired tag, children follow
-        // Or multi-line self-closing — props continue on next lines
+
+        // Determine if this is a paired tag (opening tag closed with ">")
+        // e.g. <MetricGrid columns={3}>  →  paired, wait for </MetricGrid>
+        // vs.  <AgentChart              →  multiline self-closing, wait for />
+        const openTagClosed = new RegExp(`^<${jsxTag}(\\s[^>]*)?>\\s*$`).test(trimmed)
+          || new RegExp(`^<${jsxTag}>$`).test(trimmed)
+          || (trimmed.endsWith(">") && !trimmed.endsWith("/>"));
+        pairedTag = openTagClosed;
+
         continue;
       }
 
@@ -240,17 +400,62 @@ function splitIntoSegments(source: string): Segment[] {
       current.push(line);
     } else {
       // Inside a JSX block — collect until it closes
-      current.push(trimmed); // dedent
 
-      // Self-closing end: standalone />
-      if (/^\/>$/.test(trimmed)) {
-        flushJsx();
-        continue;
-      }
-      // Closing tag: </Component>
-      if (new RegExp(`^</${jsxTag}>`).test(trimmed)) {
-        flushJsx();
-        continue;
+      if (pairedTag) {
+        current.push(trimmed); // dedent
+        // Paired tag: ONLY close on the matching </Tag>
+        if (new RegExp(`</${jsxTag}>\\s*$`).test(trimmed)) {
+          flushJsx();
+          continue;
+        }
+      } else {
+        // Multi-line self-closing component
+
+        // If we hit a blank line, a new component, or markdown, the model
+        // forgot to close the tag — implicitly close it with />
+        const looksLikeNewBlock = !trimmed
+          || /^<[A-Z]/.test(trimmed)
+          || /^#{1,6}\s/.test(trimmed)
+          || /^[-*]\s/.test(trimmed);
+
+        if (looksLikeNewBlock && current.length > 1) {
+          // Auto-close: append /> to make it valid JSX
+          const last = current[current.length - 1];
+          if (!last.endsWith("/>") && !last.endsWith(">")) {
+            current[current.length - 1] = last + " />";
+          } else if (!last.endsWith("/>")) {
+            current.push("/>");
+          }
+          flushJsx();
+          // Re-process this line as a new segment
+          if (trimmed) {
+            const tagMatch2 = trimmed.match(/^<([A-Z][A-Za-z]*)/);
+            if (tagMatch2) {
+              inJsx = true;
+              jsxTag = tagMatch2[1];
+              current.push(trimmed);
+              if (trimmed.endsWith("/>")) { flushJsx(); }
+              else if (new RegExp(`</${jsxTag}>`).test(trimmed)) { flushJsx(); }
+              else { pairedTag = trimmed.endsWith(">") && !trimmed.endsWith("/>"); }
+            } else {
+              current.push(line);
+            }
+          }
+          continue;
+        }
+
+        current.push(trimmed); // dedent
+
+        // Line ends with />
+        if (trimmed.endsWith("/>")) {
+          flushJsx();
+          continue;
+        }
+        // Model closed it as a paired tag instead
+        if (new RegExp(`</${jsxTag}>\\s*$`).test(trimmed)) {
+          flushJsx();
+          continue;
+        }
       }
     }
   }
@@ -290,6 +495,8 @@ async function compileJsxSegment(jsx: string): Promise<React.ComponentType> {
 async function compileMarkdownSegment(md: string): Promise<React.ComponentType> {
   let escaped = md.replace(/[{}]/g, (ch) => "\\" + ch);
   escaped = escaped.replace(/<!--[\s\S]*?-->/g, "");
+  // Strip orphaned HTML tags that models leave in markdown (e.g. </div>)
+  escaped = escaped.replace(/^\s*<\/?(div|span|section|article|main|header|footer)\s*>\s*$/gm, "");
   return evaluateMdx(escaped);
 }
 
@@ -343,15 +550,26 @@ export async function compileMdx(source: string): Promise<MdxCompileResult> {
   }
   cleaned = unwrapMdxCodeFences(cleaned);
   cleaned = stripHtmlComments(cleaned);
+  cleaned = stripHtmlWrapperTags(cleaned);
+  cleaned = fixMultilineStringsInJsx(cleaned);
+  cleaned = escapeAmpersandsInJsx(cleaned);
   cleaned = fixBadgeSyntax(cleaned);
   cleaned = hoistNestedEdges(cleaned);
 
+  // If the source contains ```mdx fences with JSX components, skip the
+  // full-MDX attempt — MDX would render them as code blocks instead of
+  // compiling the components. Go straight to segmented compilation which
+  // knows how to extract and compile fenced JSX.
+  const hasFencedJsx = /```mdx\s*\n[\s\S]*?<[A-Z][\s\S]*?```/i.test(cleaned);
+
   // 1. Try full MDX evaluation — works when the entire output is valid MDX
-  try {
-    const Component = await evaluateMdx(cleaned);
-    return { Component, error: null };
-  } catch {
-    // Full evaluation failed — fall through to segmented approach
+  if (!hasFencedJsx) {
+    try {
+      const Component = await evaluateMdx(cleaned);
+      return { Component, error: null };
+    } catch {
+      // Full evaluation failed — fall through to segmented approach
+    }
   }
 
   // 2. Split into JSX blocks and markdown, compile each independently
@@ -364,3 +582,17 @@ export async function compileMdx(source: string): Promise<MdxCompileResult> {
     };
   }
 }
+
+/** @internal — exported for tests only */
+export const _internal = {
+  splitIntoSegments,
+  splitLines,
+  extractMdxFencedSegments,
+  stripHtmlWrapperTags,
+  stripReasoningBlocks,
+  unwrapMdxCodeFences,
+  fixMultilineStringsInJsx,
+  escapeAmpersandsInJsx,
+  fixBadgeSyntax,
+  hoistNestedEdges,
+};

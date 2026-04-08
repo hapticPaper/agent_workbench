@@ -28,6 +28,7 @@ import {
 import type { AgentRun, Workspace, WorkspaceSettings } from "../shared/types/models";
 import { mcpManager } from "./src/mcp/client";
 import { fetchBuiltins, filesystemBuiltins } from "./src/mcp/builtins";
+import { awarenessBuiltins } from "./src/mcp/awareness";
 import { getRunChanges, applyRunChanges } from "./src/storage/runWorkspace";
 import type { McpServerConfig } from "../shared/types/models";
 
@@ -45,7 +46,20 @@ log("Registered adapters:", listAdapters().map((a) => a.id).join(", "));
 // Register native (in-process) MCP tool servers — no subprocesses required
 mcpManager.registerNative("fetch", fetchBuiltins);
 mcpManager.registerNative("filesystem", filesystemBuiltins);
-log("Registered native MCP servers: fetch, filesystem");
+mcpManager.registerNative("awareness", awarenessBuiltins);
+log("Registered native MCP servers: fetch, filesystem, awareness");
+
+// Playwright MCP — registered as a known server but only connected on-demand.
+// The runner connects it when a run has "playwright" in its enabledServers.
+import { resolve as pathResolve } from "node:path";
+export const BUILTIN_MCP_SERVERS: Record<string, import("../shared/types/models").McpServerConfig> = {
+  playwright: {
+    command: pathResolve(import.meta.dir, "node_modules/.bin/playwright-mcp"),
+    args: [],
+    env: {},
+    enabled: true,
+  },
+};
 
 async function handleRpc(
   method: string,
@@ -243,6 +257,7 @@ async function handleRpc(
     case "updateRunMeta": {
       const { runId, ...updates } = params as {
         runId: string;
+        label?: string;
         tags?: string[];
         qualityRating?: number | null;
       };
@@ -469,6 +484,15 @@ async function handleRpc(
 
     case "mcpListConnected": {
       return mcpManager.getConnectedServerIds();
+    }
+
+    case "mcpListBuiltin": {
+      return Object.entries(BUILTIN_MCP_SERVERS).map(([id, config]) => ({
+        id,
+        name: id,
+        builtin: true,
+        connected: mcpManager.isConnected(id),
+      }));
     }
 
     default:

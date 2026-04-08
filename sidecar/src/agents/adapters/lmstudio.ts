@@ -19,6 +19,13 @@ const DEFAULT_LMSTUDIO_URL = "http://localhost:1234/v1";
 // the first token arrives, so we transparently retry on timeout.
 const MAX_PROMPT_RETRIES = 6;
 
+/** Ensure the base URL ends with /v1 (LM Studio's OpenAI-compatible path). */
+function normalizeBaseUrl(url: string): string {
+  const trimmed = url.replace(/\/+$/, "");
+  if (trimmed.endsWith("/v1")) return trimmed;
+  return `${trimmed}/v1`;
+}
+
 function dbg(...args: unknown[]): void {
   console.error("[lmstudio]", ...args);
 }
@@ -40,9 +47,11 @@ export class LMStudioAdapter implements AgentAdapter {
 
   /** Query LM Studio /v1/models for loaded models. */
   async listModels(baseUrl?: string): Promise<AdapterModelInfo[]> {
-    const url = baseUrl ?? DEFAULT_LMSTUDIO_URL;
+    const url = baseUrl ? normalizeBaseUrl(baseUrl) : DEFAULT_LMSTUDIO_URL;
     try {
-      const res = await fetch(`${url}/models`);
+      const res = await fetch(`${url}/models`, {
+        signal: AbortSignal.timeout(5000),
+      });
       if (!res.ok) return [];
 
       const data = (await res.json()) as {
@@ -64,7 +73,7 @@ export class LMStudioAdapter implements AgentAdapter {
   }
 
   async *run(options: AdapterRunOptions): AsyncGenerator<AdapterEvent> {
-    const baseUrl = options.baseUrl ?? DEFAULT_LMSTUDIO_URL;
+    const baseUrl = options.baseUrl ? normalizeBaseUrl(options.baseUrl) : DEFAULT_LMSTUDIO_URL;
 
     // Build messages — handle all three shapes the runner produces.
     // LM Studio is OpenAI-compatible so format matches exactly.
@@ -217,6 +226,13 @@ export class LMStudioAdapter implements AgentAdapter {
               const delta = choice.delta;
               if (!delta) continue;
 
+              // Thinking models (Qwen 3.5, etc.) put reasoning in
+              // delta.reasoning_content. Emit it so the runner can
+              // wrap it in <think> tags for the frontend.
+              if (delta.reasoning_content) {
+                yield { type: "text", content: delta.reasoning_content, reasoning: true };
+              }
+
               if (delta.content) {
                 yield { type: "text", content: delta.content };
               }
@@ -282,6 +298,9 @@ export class LMStudioAdapter implements AgentAdapter {
                 }
                 const choice = parsed.choices?.[0];
                 if (choice) {
+                  if (choice.delta?.reasoning_content) {
+                    yield { type: "text", content: choice.delta.reasoning_content, reasoning: true };
+                  }
                   if (choice.delta?.content) {
                     yield { type: "text", content: choice.delta.content };
                   }

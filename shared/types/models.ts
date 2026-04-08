@@ -121,6 +121,8 @@ export interface AgentRun {
   tags: string[];
   annotations: Annotation[];
   qualityRating: number | null;
+  /** User-defined label for identifying this run in history. */
+  label: string;
   /** Temp directory where input files were copied for this run. */
   runWorkspacePath?: string;
 }

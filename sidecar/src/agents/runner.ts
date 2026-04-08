@@ -29,6 +29,8 @@ export interface StartRunParams {
   config: RunConfig;
   workspaceId: string;
   apiKey?: string;
+  /** User-defined label for this run. */
+  label?: string;
   /** Skill contents to inject into the user prompt. */
   skillContents?: string[];
   /** MCP server configs from workspace settings — auto-connected if not already. */
@@ -36,6 +38,41 @@ export interface StartRunParams {
 }
 
 const DEFAULT_MAX_TOOL_TURNS = 25;
+
+// ── Text-embedded tool call extraction ──────────────────────────────
+//
+// Models don't always use the structured tool_calls wire format. Local
+// and thinking models frequently emit tool calls as text (XML, JSON,
+// etc.). Rather than coupling this to specific adapters we define a
+// declarative set of patterns the runner tries as a fallback.
+
+import { TEXT_TOOL_CALL_PATTERNS, type TextToolCallPattern } from "./textToolCalls";
+
+interface ExtractedToolCall {
+  name: string;
+  input: Record<string, unknown>;
+}
+
+/**
+ * Run every registered pattern against `text`, return all extracted
+ * tool calls. Patterns are tried in order; all matches are collected.
+ */
+function extractTextToolCalls(
+  text: string,
+  availableTools?: Set<string>,
+): ExtractedToolCall[] {
+  const calls: ExtractedToolCall[] = [];
+
+  for (const pattern of TEXT_TOOL_CALL_PATTERNS) {
+    for (const call of pattern.extract(text)) {
+      // Only accept calls to tools we actually have
+      if (availableTools && !availableTools.has(call.name)) continue;
+      calls.push(call);
+    }
+  }
+
+  return calls;
+}
 
 // ── Escalation ───────────────────────────────────────────────────────
 
@@ -87,7 +124,7 @@ const activeAbortControllers = new Map<string, AbortController>();
 // ── Runner ───────────────────────────────────────────────────────────
 
 export async function startRun(params: StartRunParams): Promise<AgentRun> {
-  const { config, workspaceId, apiKey, skillContents, mcpServerConfigs } = params;
+  const { config, workspaceId, apiKey, label, skillContents, mcpServerConfigs } = params;
 
   const adapter = getAdapter(config.providerId);
   if (!adapter) {
@@ -118,6 +155,7 @@ export async function startRun(params: StartRunParams): Promise<AgentRun> {
     tags: [],
     annotations: [],
     qualityRating: null,
+    label: label ?? "",
   };
 
   const abortController = new AbortController();
@@ -200,25 +238,28 @@ async function processRun(
   }
 
   // Auto-connect enabled MCP servers that aren't already connected.
-  // undefined enabledServers means all servers are enabled.
+  // Checks both workspace configs and builtin servers (e.g. playwright).
   const enabledServers = run.config.enabledServers;
-  console.error(`[runner] mcpServerConfigs keys: [${mcpServerConfigs ? Object.keys(mcpServerConfigs).join(", ") : "none"}]`);
-  if (mcpServerConfigs) {
-    const serversToConnect = enabledServers ?? Object.keys(mcpServerConfigs);
-    for (const serverId of serversToConnect) {
-      const config = mcpServerConfigs[serverId];
-      if (!config) continue;
-      if (config.enabled === false) {
-        console.error(`[runner] Skipping disabled MCP server: ${serverId}`);
-        continue;
-      }
-      if (!mcpManager.isConnected(serverId)) {
-        try {
-          console.error(`[runner] Auto-connecting MCP server: ${serverId}`);
-          await mcpManager.connect(serverId, config);
-        } catch (err) {
-          console.error(`[runner] Failed to connect MCP server ${serverId}:`, err);
-        }
+  const { BUILTIN_MCP_SERVERS } = await import("../../index");
+  const allConfigs: Record<string, import("../../../shared/types/models").McpServerConfig> = {
+    ...BUILTIN_MCP_SERVERS,
+    ...mcpServerConfigs,
+  };
+  console.error(`[runner] mcpServerConfigs keys: [${Object.keys(allConfigs).join(", ")}]`);
+  const serversToConnect = enabledServers ?? Object.keys(allConfigs);
+  for (const serverId of serversToConnect) {
+    const config = allConfigs[serverId];
+    if (!config) continue;
+    if (config.enabled === false) {
+      console.error(`[runner] Skipping disabled MCP server: ${serverId}`);
+      continue;
+    }
+    if (!mcpManager.isConnected(serverId)) {
+      try {
+        console.error(`[runner] Auto-connecting MCP server: ${serverId}`);
+        await mcpManager.connect(serverId, config);
+      } catch (err) {
+        console.error(`[runner] Failed to connect MCP server ${serverId}:`, err);
       }
     }
   }
@@ -330,6 +371,33 @@ async function processRun(
         });
       }
 
+      // If the model emitted no structured tool calls, check whether it
+      // wrote tool calls as text in its response. This is common with
+      // thinking models that embed calls in <think> blocks or use
+      // non-standard formats. We only accept calls to tools we actually
+      // have, preventing hallucinated tool names from causing errors.
+      if (pendingToolCalls.length === 0 && !hadError) {
+        const availableToolNames = new Set(tools.map((t) => t.name));
+        const textCalls = extractTextToolCalls(assistantText, availableToolNames);
+        if (textCalls.length > 0) {
+          console.error(
+            `[runner] Extracted ${textCalls.length} tool call(s) from text: ${textCalls.map((c) => c.name).join(", ")}`,
+          );
+          for (const tc of textCalls) {
+            pendingToolCalls.push({
+              id: crypto.randomUUID(),
+              name: tc.name,
+              input: tc.input,
+            });
+          }
+          // Strip the raw tool call markup from the assistant text so it
+          // doesn't get echoed back into the conversation history
+          assistantText = assistantText
+            .replace(/<tool_call>[\s\S]*?<\/tool_call>/gi, "")
+            .trim();
+        }
+      }
+
       // Continue the loop as long as the model emitted tool calls.
       // stopReason is unreliable across local providers — tool call presence is the authoritative signal.
       if (pendingToolCalls.length === 0 || hadError) {
@@ -376,6 +444,7 @@ async function processRun(
         }
 
         const callStart = Date.now();
+        console.error(`[runner] tool_call: ${tc.name}(${JSON.stringify(tc.input).slice(0, 200)})`);
         emitEvent("run:tool_executing", {
           runId: run.id,
           toolCallId: tc.id,
@@ -384,6 +453,8 @@ async function processRun(
 
         const result = await mcpManager.callTool(tc.name, tc.input);
         const callDuration = Date.now() - callStart;
+        console.error(`[runner] tool_result: ${tc.name} (${callDuration}ms, error=${result.isError}, len=${result.content.length})`);
+        console.error(`[runner] tool_result_preview: ${result.content.slice(0, 300)}`);
 
         // Record tool result in trace
         const trace: TraceEvent = {
@@ -435,6 +506,7 @@ async function processRun(
   run.completedAt = new Date().toISOString();
   run.metrics.wallTimeMs = Date.now() - startTime;
   activeAbortControllers.delete(run.id);
+  runReasoningState.delete(run.id);
 
   // Persist completed run to disk
   saveRun(run).catch((err) => {
@@ -444,19 +516,48 @@ async function processRun(
   emitEvent("run:completed", { runId: run.id, run });
 }
 
+/** Track whether the current run is mid-reasoning block. */
+const runReasoningState = new Map<string, boolean>();
+
 function handleEvent(run: AgentRun, event: AdapterEvent): void {
   const now = new Date().toISOString();
 
   switch (event.type) {
     case "text": {
-      const chunk = { content: event.content ?? "", timestamp: now };
+      let text = event.content ?? "";
+      const wasReasoning = runReasoningState.get(run.id) ?? false;
+
+      if (event.reasoning) {
+        // Entering reasoning — emit opening tag on first reasoning chunk
+        if (!wasReasoning) {
+          text = "<think>" + text;
+          runReasoningState.set(run.id, true);
+        }
+      } else {
+        // Regular content — close reasoning block if we were in one
+        if (wasReasoning) {
+          text = "</think>" + text;
+          runReasoningState.set(run.id, false);
+        }
+      }
+
+      const chunk = { content: text, timestamp: now };
       run.output.chunks.push(chunk);
-      run.output.raw += event.content ?? "";
+      run.output.raw += text;
       emitEvent("run:output_chunk", { runId: run.id, chunk });
       break;
     }
 
     case "tool_call": {
+      // Close reasoning block if still open
+      if (runReasoningState.get(run.id)) {
+        const closeChunk = { content: "</think>", timestamp: now };
+        run.output.chunks.push(closeChunk);
+        run.output.raw += "</think>";
+        emitEvent("run:output_chunk", { runId: run.id, chunk: closeChunk });
+        runReasoningState.set(run.id, false);
+      }
+
       const trace: TraceEvent = {
         id: crypto.randomUUID(),
         timestamp: now,
@@ -506,6 +607,15 @@ function handleEvent(run: AgentRun, event: AdapterEvent): void {
     }
 
     case "done": {
+      // Close reasoning block if still open
+      if (runReasoningState.get(run.id)) {
+        const closeChunk = { content: "</think>", timestamp: now };
+        run.output.chunks.push(closeChunk);
+        run.output.raw += "</think>";
+        emitEvent("run:output_chunk", { runId: run.id, chunk: closeChunk });
+        runReasoningState.set(run.id, false);
+      }
+
       // Accumulate usage stats across turns
       try {
         const stats = JSON.parse(event.content ?? "{}");

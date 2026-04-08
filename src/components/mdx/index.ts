@@ -34,6 +34,9 @@ export const mdxComponents: Record<string, React.ComponentType<any>> = {
   MetricCard,
   MetricGrid,
 
+  // Common model aliases (models sometimes use plural or alternate names)
+  CodeBlocks: CodeBlock,
+
   // Override built-in elements for better rendering
   pre: MdxPre,
 };
