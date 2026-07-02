@@ -8,8 +8,16 @@ import atomOneDark from "./themes/atom-one-dark.json";
 import atomOneLight from "./themes/atom-one-light.json";
 import slackDark from "./themes/slack-dark.json";
 import slackLight from "./themes/slack-light.json";
+import workbenchDark from "./themes/workbench-dark.json";
 
 export const BUILTIN_THEMES: ThemeBundle[] = [
+  {
+    // The original hand-made palette from before the theme system
+    // (indigo accent on deep navy) — dark-only by design.
+    id: "workbench",
+    name: "Workbench Indigo",
+    dark: workbenchDark as VSCodeTheme,
+  },
   {
     id: "atom-one",
     name: "Atom One",
