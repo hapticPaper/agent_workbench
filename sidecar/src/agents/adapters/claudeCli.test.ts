@@ -1,5 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { parseNdjsonStream, translate } from "./claudeCli";
+import { join } from "node:path";
+import {
+  parseNdjsonStream,
+  translate,
+  claudeBinaryNames,
+  claudeFallbackDirs,
+} from "./claudeCli";
 
 function streamFromChunks(chunks: string[]): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
@@ -58,6 +64,47 @@ describe("parseNdjsonStream", () => {
     ]);
     const events = await collect(parseNdjsonStream(stream));
     expect(events).toEqual([{ type: "a" }, { type: "b" }]);
+  });
+});
+
+describe("claudeBinaryNames", () => {
+  it("includes Windows executable extensions, .exe first", () => {
+    const names = claudeBinaryNames("win32");
+    expect(names[0]).toBe("claude.exe");
+    expect(names).toContain("claude.cmd");
+    expect(names).toContain("claude.bat");
+  });
+
+  it("uses a plain binary name on Unix", () => {
+    expect(claudeBinaryNames("darwin")).toEqual(["claude"]);
+    expect(claudeBinaryNames("linux")).toEqual(["claude"]);
+  });
+});
+
+describe("claudeFallbackDirs", () => {
+  it("includes Windows install dirs and omits Unix ones", () => {
+    const home = "C:\\Users\\x";
+    const dirs = claudeFallbackDirs("win32", home, {
+      APPDATA: "C:\\Users\\x\\AppData\\Roaming",
+      LOCALAPPDATA: "C:\\Users\\x\\AppData\\Local",
+    });
+    expect(dirs).toContain(join(home, ".local", "bin"));
+    expect(dirs).toContain(join("C:\\Users\\x\\AppData\\Roaming", "npm"));
+    expect(dirs).toContain(join("C:\\Users\\x\\AppData\\Local", "Programs", "claude"));
+    expect(dirs).not.toContain("/usr/local/bin");
+  });
+
+  it("includes Unix install dirs on non-Windows", () => {
+    const home = "/Users/x";
+    const dirs = claudeFallbackDirs("darwin", home, {});
+    expect(dirs).toContain(join(home, ".local", "bin"));
+    expect(dirs).toContain("/opt/homebrew/bin");
+    expect(dirs).toContain("/usr/local/bin");
+  });
+
+  it("skips Windows dirs when env vars are unset", () => {
+    const dirs = claudeFallbackDirs("win32", "C:\\Users\\x", {});
+    expect(dirs.some((d) => d.endsWith(join("npm")))).toBe(false);
   });
 });
 
