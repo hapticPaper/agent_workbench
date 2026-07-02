@@ -12,7 +12,7 @@
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir, homedir } from "node:os";
-import { join } from "node:path";
+import { join, delimiter } from "node:path";
 import type {
   AgentAdapter,
   AdapterRunOptions,
@@ -156,41 +156,72 @@ export class ClaudeCliAdapter implements AgentAdapter {
 // ── CLI detection ───────────────────────────────────────────────────
 
 /**
- * Resolve the absolute path to the `claude` binary. GUI apps on macOS
- * inherit a stripped PATH (only `/usr/bin:/bin:/usr/sbin:/sbin`), so we
- * probe `process.env.PATH` first, then fall back to a list of well-known
- * install locations. Result is cached for the lifetime of the process.
+ * Executable name candidates for the `claude` CLI. On Windows the CLI is
+ * installed as a `.exe` (native installer) or a `.cmd`/`.bat` shim (npm);
+ * `.exe` is listed first because it spawns without a shell. On Unix it is a
+ * plain `claude` binary. Exported for tests.
+ */
+export function claudeBinaryNames(platform: string = process.platform): string[] {
+  return platform === "win32"
+    ? ["claude.exe", "claude.cmd", "claude.bat", "claude"]
+    : ["claude"];
+}
+
+/**
+ * Well-known install directories to probe when the CLI is not resolvable via
+ * PATH. GUI apps — notably macOS — inherit a stripped PATH, so PATH alone is
+ * unreliable. Exported for tests.
+ */
+export function claudeFallbackDirs(
+  platform: string = process.platform,
+  home: string = homedir(),
+  env: Record<string, string | undefined> = process.env,
+): string[] {
+  const dirs = [
+    join(home, ".local", "bin"),
+    join(home, ".claude", "local"),
+    join(home, ".bun", "bin"),
+    join(home, ".npm-global", "bin"),
+    join(home, ".volta", "bin"),
+  ];
+  if (platform === "win32") {
+    if (env.APPDATA) dirs.push(join(env.APPDATA, "npm"));
+    if (env.LOCALAPPDATA) dirs.push(join(env.LOCALAPPDATA, "Programs", "claude"));
+  } else {
+    dirs.push("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin");
+  }
+  return dirs;
+}
+
+/**
+ * Resolve the absolute path to the `claude` binary. Prefers `Bun.which`,
+ * which honours the platform's PATH rules (the `;`/`:` delimiter and
+ * `PATHEXT` on Windows). Falls back to a manual scan of PATH plus well-known
+ * install locations for GUI launches that inherit a stripped PATH. Result is
+ * cached for the lifetime of the process.
  */
 let cachedClaudePath: string | null | undefined;
 async function findClaudeBinary(): Promise<string | null> {
   if (cachedClaudePath !== undefined) return cachedClaudePath;
 
-  const pathEntries = (process.env.PATH ?? "").split(":").filter(Boolean);
-  const home = homedir();
-  const fallbacks = [
-    join(home, ".claude", "local", "claude"),
-    join(home, ".bun", "bin", "claude"),
-    join(home, ".npm-global", "bin", "claude"),
-    join(home, ".local", "bin", "claude"),
-    join(home, ".volta", "bin", "claude"),
-    "/opt/homebrew/bin/claude",
-    "/usr/local/bin/claude",
-    "/usr/bin/claude",
-  ];
+  const viaWhich = Bun.which("claude");
+  if (viaWhich && existsSync(viaWhich)) {
+    cachedClaudePath = viaWhich;
+    return viaWhich;
+  }
 
-  for (const dir of pathEntries) {
-    const candidate = join(dir, "claude");
-    if (existsSync(candidate)) {
-      cachedClaudePath = candidate;
-      return candidate;
+  const pathEntries = (process.env.PATH ?? "").split(delimiter).filter(Boolean);
+  const names = claudeBinaryNames();
+  for (const dir of [...pathEntries, ...claudeFallbackDirs()]) {
+    for (const name of names) {
+      const candidate = join(dir, name);
+      if (existsSync(candidate)) {
+        cachedClaudePath = candidate;
+        return candidate;
+      }
     }
   }
-  for (const candidate of fallbacks) {
-    if (existsSync(candidate)) {
-      cachedClaudePath = candidate;
-      return candidate;
-    }
-  }
+
   cachedClaudePath = null;
   return null;
 }
