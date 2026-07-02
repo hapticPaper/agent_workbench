@@ -49,7 +49,11 @@ impl SidecarManager {
             c.current_dir(project_dir);
             c
         } else {
-            let bin_path = project_dir.join("sidecar").join("sidecar");
+            // The compiled sidecar carries the platform executable suffix
+            // (e.g. `sidecar.exe` on Windows, `sidecar` elsewhere). This must
+            // match the bundle `resources` destination in tauri.bundle.conf.json.
+            let bin_name = format!("sidecar{}", std::env::consts::EXE_SUFFIX);
+            let bin_path = project_dir.join("sidecar").join(bin_name);
             log::info!(
                 "[sidecar] Spawning bundled binary: {:?} (cwd: {:?})",
                 bin_path,
