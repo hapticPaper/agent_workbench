@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { BrowserRouter, Routes, Route } from "react-router";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { AppShell } from "./components/layout/AppShell";
 import { AuthoringPage } from "./routes/AuthoringPage";
 import { RunConfigPage } from "./routes/RunConfigPage";
@@ -10,10 +11,49 @@ import { SettingsPage } from "./routes/SettingsPage";
 import { GalleryPage } from "./routes/GalleryPage";
 import { sidecarCall } from "./lib/sidecar";
 import { useAppStore } from "./stores/useAppStore";
+import { ThemeProvider } from "./lib/theme/ThemeProvider";
 import type { AgentRun, TraceEvent, RunMetrics } from "../shared/types/models";
+
+const ZOOM_MIN = 0.5;
+const ZOOM_MAX = 3.0;
+const ZOOM_STEP = 1.1;
+
+function clampZoom(z: number): number {
+  return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z));
+}
 
 function App() {
   const [sidecarConnected, setSidecarConnected] = useState(false);
+  const uiZoom = useAppStore((s) => s.preferences.uiZoom ?? 1);
+  const setPreferences = useAppStore((s) => s.setPreferences);
+
+  // Apply zoom natively via the Tauri webview so layout reflows correctly.
+  useEffect(() => {
+    getCurrentWebview()
+      .setZoom(uiZoom)
+      .catch((err) => console.error("setZoom failed:", err));
+  }, [uiZoom]);
+
+  // Cmd/Ctrl + = / - / 0 — VSCode-style zoom shortcuts.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey)) return;
+      const current = useAppStore.getState().preferences.uiZoom ?? 1;
+      // "=" and "+" both mean zoom in; "-" zooms out; "0" resets.
+      if (e.key === "=" || e.key === "+") {
+        e.preventDefault();
+        setPreferences({ uiZoom: clampZoom(current * ZOOM_STEP) });
+      } else if (e.key === "-" || e.key === "_") {
+        e.preventDefault();
+        setPreferences({ uiZoom: clampZoom(current / ZOOM_STEP) });
+      } else if (e.key === "0") {
+        e.preventDefault();
+        setPreferences({ uiZoom: 1 });
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [setPreferences]);
 
   useEffect(() => {
     let cancelled = false;
@@ -93,20 +133,22 @@ function App() {
   }, []);
 
   return (
-    <BrowserRouter>
-      <Routes>
-        <Route
-          element={<AppShell sidecarConnected={sidecarConnected} />}
-        >
-          <Route index element={<AuthoringPage />} />
-          <Route path="/run" element={<RunConfigPage />} />
-          <Route path="/execution/:runId?" element={<ExecutionPage />} />
-          <Route path="/compare" element={<ComparisonPage />} />
-          <Route path="/gallery" element={<GalleryPage />} />
-          <Route path="/settings" element={<SettingsPage />} />
-        </Route>
-      </Routes>
-    </BrowserRouter>
+    <ThemeProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route
+            element={<AppShell sidecarConnected={sidecarConnected} />}
+          >
+            <Route index element={<AuthoringPage />} />
+            <Route path="/run" element={<RunConfigPage />} />
+            <Route path="/execution/:runId?" element={<ExecutionPage />} />
+            <Route path="/compare" element={<ComparisonPage />} />
+            <Route path="/gallery" element={<GalleryPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
+          </Route>
+        </Routes>
+      </BrowserRouter>
+    </ThemeProvider>
   );
 }
 

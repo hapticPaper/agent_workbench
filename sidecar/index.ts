@@ -5,7 +5,7 @@
 
 import { startRpcServer, emitEvent } from "./src/rpc";
 import { registerBuiltinAdapters, listAdapters, getAdapter } from "./src/agents/registry";
-import { startRun, abortRun, isRunActive, resolveEscalation } from "./src/agents/runner";
+import { startRun, abortRun, isRunActive, resolveEscalation, patchActiveRun } from "./src/agents/runner";
 import type { StartRunParams } from "./src/agents/runner";
 import { buildFileTree, readFileContent, writeFileContent, createFile, createDirectory, pathExists } from "./src/storage/files";
 import { saveRun, loadRun, listRuns as listSavedRuns, deleteRun, updateRunMeta } from "./src/storage/runs";
@@ -262,6 +262,10 @@ async function handleRpc(
         qualityRating?: number | null;
       };
       if (!runId) throw new Error("updateRunMeta requires runId");
+      // If the run is still in flight, patch the in-memory copy so the
+      // runner's eventual saveRun(run) doesn't overwrite the edit.
+      const patched = patchActiveRun(runId, updates);
+      if (patched) return patched;
       const updated = await updateRunMeta(runId, updates);
       if (!updated) throw new Error(`Run not found: ${runId}`);
       return updated;

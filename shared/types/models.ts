@@ -83,8 +83,8 @@ export interface AdapterInfo {
   name: string;
   /** Whether this adapter requires an API key to run. */
   requiresApiKey: boolean;
-  /** Default base URL for the provider's API. */
-  defaultBaseUrl: string;
+  /** Default base URL for the provider's API. Omit if the adapter does not use HTTP (e.g. CLI subprocess adapters). */
+  defaultBaseUrl?: string;
   /** Models known at registration time (may be empty if discovered dynamically). */
   models: AdapterModelInfo[];
 }

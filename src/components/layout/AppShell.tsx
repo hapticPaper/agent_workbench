@@ -34,13 +34,13 @@ export function AppShell({ sidecarConnected }: AppShellProps) {
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden">
       {loadError && (
-        <div className="bg-[var(--color-error)]/10 px-3 py-1.5 text-xs text-[var(--color-error)]">
+        <div className="bg-[var(--ui-error)]/10 px-3 py-1.5 text-xs text-[var(--ui-error)]">
           {loadError}
         </div>
       )}
       <div className="flex flex-1 overflow-hidden">
         <Sidebar />
-        <main className="relative flex-1 overflow-hidden bg-[var(--color-bg-primary)]">
+        <main className="relative flex-1 overflow-hidden bg-[var(--ui-bg)]">
           <Outlet />
         </main>
       </div>

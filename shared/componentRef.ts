@@ -221,6 +221,71 @@ Rich nodes with descriptions, attributes, and attribute-level edges:
 
 ---
 
+### Image
+Display an image. Source can be a base64 data URI, an external URL, or a local filesystem path — the component auto-detects which.
+
+**Props:**
+| Prop | Type | Default | Description |
+|------|------|---------|-------------|
+| src | \`string\` | required | \`data:...\` (base64), \`http(s)://...\` (URL), or absolute filesystem path (local file) |
+| alt | \`string\` | \`""\` | Accessible description |
+| caption | \`string\` | — | Optional caption rendered below the image |
+| width | \`number \\| string\` | \`540\` | CSS width (e.g. \`400\` or \`"50%"\`). Defaults to 540 px so images don't render full-size — pass an explicit value to override. If only \`height\` is set, width is left unconstrained so aspect ratio is preserved. |
+| height | \`number \\| string\` | — | CSS height |
+| fit | \`"cover" \\| "contain" \\| "fill" \\| "none" \\| "scale-down"\` | \`"contain"\` | How the image fills its box (object-fit) |
+| align | \`"left" \\| "center" \\| "right"\` | \`"center"\` | Horizontal alignment within the prose |
+| rounded | \`boolean\` | \`true\` | Rounded corners |
+
+**Examples:**
+
+Default size — omit \`width\` and the image renders at 540 px:
+\`\`\`mdx
+<Image
+  src="/haptic-loading-sm.png"
+  alt="Haptic loading splash"
+  caption="Bundled asset from public/"
+/>
+\`\`\`
+
+Override the size when needed (smaller, larger, or percentage):
+\`\`\`mdx
+<Image
+  src="/haptic-loading-sm.png"
+  alt="Haptic loading splash"
+  width={300}
+/>
+\`\`\`
+
+Local filesystem path (Tauri converts via the asset protocol):
+\`\`\`mdx
+<Image
+  src="/Users/me/screenshots/run-output.png"
+  alt="Run output screenshot"
+  caption="Screenshot captured during the run"
+/>
+\`\`\`
+
+External URL:
+\`\`\`mdx
+<Image
+  src="https://www.reuters.com/resizer/v2/IE6BAWVND5PU7EY6HYDE2HW6BQ.jpg?auth=1691d92b238898eaddba8b2139c3ca2634f15ef155ae124a1a85b905e4c36db6&width=720&quality=80"
+  alt="Reuters news photo"
+  caption="Fetched directly by the webview"
+/>
+\`\`\`
+
+Base64 data URI (inline — no network or filesystem access). Small icons need an explicit size to override the 540 px default:
+\`\`\`mdx
+<Image
+  src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%236366f1'/%3E%3Cpath d='M20 32l8 8 16-16' stroke='white' stroke-width='4' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
+  alt="Inline check icon"
+  width={64}
+  height={64}
+/>
+\`\`\`
+
+---
+
 ### Callout
 Styled alert boxes for highlighting important information.
 
@@ -228,8 +293,12 @@ Styled alert boxes for highlighting important information.
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
 | type | \`"info" \\| "warning" \\| "error" \\| "success"\` | \`"info"\` | Visual style |
+| variant | \`"block" \\| "tooltip"\` | \`"block"\` | \`block\` = full-width panel; \`tooltip\` = inline icon with hover popover |
 | title | \`string\` | — | Optional heading |
+| label | \`string\` | — | Inline trigger text (tooltip variant only) |
 | children | \`ReactNode\` | — | Content |
+
+Use the **tooltip** variant for asides that shouldn't interrupt the flow — jargon definitions, footnotes, optional context. It renders as a small inline trigger that reveals the content on hover or focus.
 
 **Examples:**
 
@@ -242,9 +311,66 @@ Styled alert boxes for highlighting important information.
   Token usage exceeded 80% of the configured limit.
 </Callout>
 
-<Callout type="error" title="Validation Failed">
-  The API key provided does not have access to the requested model.
-</Callout>
+The model used <Callout type="info" variant="tooltip" label="RLHF">Reinforcement Learning from Human Feedback — humans rate model outputs to guide behavior.</Callout> during fine-tuning.
+\`\`\`
+
+---
+
+### Card
+Generic bordered container with optional title and description. Use to group related content visually — pair with \`Grid\` to lay out side-by-side panels.
+
+**Props:**
+| Prop | Type | Default | Description |
+|------|------|---------|-------------|
+| title | \`string\` | — | Optional heading |
+| description | \`string\` | — | Optional subtitle below the title |
+| children | \`ReactNode\` | — | Card body |
+
+**Example:**
+
+\`\`\`mdx
+<Card title="Run Summary" description="Last 24 hours">
+  All 7 runs completed successfully. No guardian flags raised.
+</Card>
+\`\`\`
+
+---
+
+### Grid / GridItem
+Simple 12-column layout for partial-width and side-by-side content. Modeled after the Material UI Grid convention but with a single viewport — \`span\` is a number from 1 to 12, no responsive breakpoints.
+
+**Grid Props:**
+| Prop | Type | Default | Description |
+|------|------|---------|-------------|
+| gap | \`2 \\| 3 \\| 4 \\| 6 \\| 8\` | \`4\` | Spacing between items (Tailwind units) |
+| children | \`ReactNode\` | — | \`GridItem\` children |
+
+**GridItem Props:**
+| Prop | Type | Default | Description |
+|------|------|---------|-------------|
+| span | \`1..12\` | \`12\` | Number of columns the item occupies |
+| children | \`ReactNode\` | — | Item content |
+
+**Example:**
+
+\`\`\`mdx
+<Grid>
+  <GridItem span={6}>
+    <Card title="Latency">Median: 1.8s</Card>
+  </GridItem>
+  <GridItem span={6}>
+    <Card title="Cost">Total: $0.34</Card>
+  </GridItem>
+</Grid>
+
+<Grid gap={6}>
+  <GridItem span={4}>
+    <Card title="Sidebar">Filters and settings.</Card>
+  </GridItem>
+  <GridItem span={8}>
+    <Card title="Main">Primary content area.</Card>
+  </GridItem>
+</Grid>
 \`\`\`
 
 ---
@@ -345,10 +471,23 @@ Your output will be compiled and rendered as interactive content. You have these
   Rich node diagrams with automatic layout. Nodes can have descriptions and key-value attributes. Edges support dot notation (\`"nodeId.attrKey"\`) for attribute-to-attribute connections. Attribute values can end with badge presets: \`#active\`, \`#required\`, \`#warning\`, \`#new\`, \`#deprecated\`, \`#inactive\`, \`#optional\`.
 
 - **Callout** — \`<Callout type="info|warning|error|success" title="...">content</Callout>\`
-  Styled alert boxes.
+  Styled alert boxes. Add \`variant="tooltip" label="TERM"\` for inline hover popovers (good for jargon, asides, optional context).
 
 - **MetricCard** / **MetricGrid** — \`<MetricGrid columns={3}><MetricCard label="..." value={...} trend="..." trendDirection="up|down" /></MetricGrid>\`
   KPI widgets.
+
+- **Card** — \`<Card title="..." description="...">content</Card>\`
+  Generic bordered container. Use to group related content.
+
+- **Grid** / **GridItem** — \`<Grid gap={4}><GridItem span={6}>left</GridItem><GridItem span={6}>right</GridItem></Grid>\`
+  12-column layout for partial-width / side-by-side content. \`span\` is 1–12.
+
+- **Image** — \`<Image src="..." alt="..." caption="..." width={540} height={...} fit="contain|cover|fill" align="center|left|right" rounded={true} />\`
+  Display an image. \`src\` is auto-classified into one of three modes:
+  - **External URL**: \`<Image src="https://example.com/photo.jpg" alt="..." />\`
+  - **Local file** (absolute path; routed through Tauri's asset protocol): \`<Image src="/Users/me/screenshots/run.png" alt="..." />\`
+  - **Base64 data URI** (inline; no network or filesystem needed): \`<Image src="data:image/png;base64,iVBORw0KGgo..." alt="..." />\`
+  Default width is **540 px** — omit \`width\` for typical photos/screenshots, override with a smaller value (e.g. \`width={64}\`) for icons/thumbnails or a larger value for hero images. Use a real source — never invent a URL or path.
 
 Rules:
 1. Mix standard markdown with components freely.
@@ -368,7 +507,7 @@ export interface GalleryExample {
   id: string;
   title: string;
   description: string;
-  category: "chart" | "table" | "code" | "diagram" | "callout" | "metric" | "composite";
+  category: "chart" | "table" | "code" | "diagram" | "callout" | "metric" | "image" | "layout" | "composite";
   source: string;
 }
 
@@ -582,7 +721,9 @@ async function runPipeline(prompt: string) {
 
 <Callout type="error" title="Run Failed">
   Connection to Anthropic API timed out after 30s. Check your network.
-</Callout>`,
+</Callout>
+
+Hover or focus this inline <Callout type="info" variant="tooltip" label="tooltip callout">Tooltip-variant callouts keep asides out of the main flow. Use for jargon, footnotes, or optional context.</Callout> to see the popover.`,
   },
   {
     id: "metrics",
@@ -601,6 +742,122 @@ async function runPipeline(prompt: string) {
   <MetricCard label="Tool Calls" value={34} />
   <MetricCard label="Guardian Flags" value={2} />
 </MetricGrid>`,
+  },
+  {
+    id: "image-public",
+    title: "Image (Bundled Asset, Default Size)",
+    description: "File served from public/ at the default 540 px width",
+    category: "image",
+    source: `<Image
+  src="/haptic-loading-sm.png"
+  alt="Haptic loading splash"
+  caption="No width specified → renders at the 540 px default"
+/>`,
+  },
+  {
+    id: "image-url",
+    title: "Image (External URL)",
+    description: "Loaded from an http(s) URL at default size",
+    category: "image",
+    source: `<Image
+  src="https://www.reuters.com/resizer/v2/IE6BAWVND5PU7EY6HYDE2HW6BQ.jpg?auth=1691d92b238898eaddba8b2139c3ca2634f15ef155ae124a1a85b905e4c36db6&width=720&quality=80"
+  alt="Reuters news photo"
+  caption="External URL — fetched directly by the webview"
+/>`,
+  },
+  {
+    id: "image-custom-size",
+    title: "Image (Custom Width)",
+    description: "Override the default with width={300}",
+    category: "image",
+    source: `<Image
+  src="/haptic-loading-sm.png"
+  alt="Haptic loading splash"
+  caption="Same image rendered at width={300}"
+  width={300}
+/>`,
+  },
+  {
+    id: "image-base64",
+    title: "Image (Base64 Data URI)",
+    description: "Inline image — no network or filesystem access required",
+    category: "image",
+    source: `<Image
+  src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 100'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' x2='1'%3E%3Cstop offset='0' stop-color='%236366f1'/%3E%3Cstop offset='1' stop-color='%2310b981'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='200' height='100' fill='url(%23g)' rx='8'/%3E%3Ctext x='100' y='58' text-anchor='middle' font-family='sans-serif' font-size='20' fill='white' font-weight='600'%3EBase64 SVG%3C/text%3E%3C/svg%3E"
+  alt="Inline gradient SVG"
+  caption="data: URI — small icons override the default with an explicit width"
+  width={300}
+/>`,
+  },
+  {
+    id: "card-basic",
+    title: "Card",
+    description: "Bordered container with optional title and description",
+    category: "layout",
+    source: `<Card title="Run Summary" description="Last 24 hours">
+  All 7 runs completed successfully. Median latency: 2.1s. No guardian flags raised.
+</Card>`,
+  },
+  {
+    id: "grid-side-by-side",
+    title: "Grid (Side-by-Side)",
+    description: "Two equal columns using span={6} + span={6}",
+    category: "layout",
+    source: `<Grid>
+  <GridItem span={6}>
+    <Card title="Latency">
+      Median: 1.8s &middot; p95: 4.2s
+    </Card>
+  </GridItem>
+  <GridItem span={6}>
+    <Card title="Cost">
+      Total: $0.34 &middot; Per run: $0.05
+    </Card>
+  </GridItem>
+</Grid>`,
+  },
+  {
+    id: "grid-asymmetric",
+    title: "Grid (Sidebar + Main)",
+    description: "Asymmetric layout using span={4} + span={8}",
+    category: "layout",
+    source: `<Grid gap={6}>
+  <GridItem span={4}>
+    <Card title="Filters">
+      - Model: all
+      - Status: success
+      - Range: 24h
+    </Card>
+  </GridItem>
+  <GridItem span={8}>
+    <Card title="Results">
+      <DataTable
+        data={[
+          { run: "r-001", model: "Claude", tokens: 4600, cost: 0.18 },
+          { run: "r-002", model: "GPT-4o", tokens: 3080, cost: 0.09 },
+          { run: "r-003", model: "Gemini", tokens: 3900, cost: 0.07 },
+        ]}
+      />
+    </Card>
+  </GridItem>
+</Grid>`,
+  },
+  {
+    id: "grid-thirds",
+    title: "Grid (Three Columns)",
+    description: "Three equal columns using three span={4} items",
+    category: "layout",
+    source: `<Grid>
+  <GridItem span={4}>
+    <Card title="Input">User prompt and configured tools.</Card>
+  </GridItem>
+  <GridItem span={4}>
+    <Card title="Process">Guardian, LLM, and tool runner.</Card>
+  </GridItem>
+  <GridItem span={4}>
+    <Card title="Output">Final MDX report.</Card>
+  </GridItem>
+</Grid>`,
   },
   {
     id: "full-report",

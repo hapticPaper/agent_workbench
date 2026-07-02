@@ -46,7 +46,7 @@ const DEFAULT_MAX_TOOL_TURNS = 25;
 // etc.). Rather than coupling this to specific adapters we define a
 // declarative set of patterns the runner tries as a fallback.
 
-import { TEXT_TOOL_CALL_PATTERNS, type TextToolCallPattern } from "./textToolCalls";
+import { TEXT_TOOL_CALL_PATTERNS } from "./textToolCalls";
 
 interface ExtractedToolCall {
   name: string;
@@ -121,6 +121,32 @@ function waitForEscalationApproval(runId: string, toolCallId: string, signal: Ab
 
 const activeAbortControllers = new Map<string, AbortController>();
 
+/** In-flight runs keyed by id — lets metadata edits flow into the live run. */
+const activeRuns = new Map<string, AgentRun>();
+
+/**
+ * Apply user-edited metadata (label, tags, rating, annotations) to a run
+ * that's still in flight. Returns the updated run, or null if not active.
+ * Persistent storage (disk) is the caller's responsibility.
+ */
+export function patchActiveRun(
+  runId: string,
+  updates: {
+    label?: string;
+    tags?: string[];
+    qualityRating?: number | null;
+    annotations?: AgentRun["annotations"];
+  },
+): AgentRun | null {
+  const run = activeRuns.get(runId);
+  if (!run) return null;
+  if (updates.label !== undefined) run.label = updates.label;
+  if (updates.tags !== undefined) run.tags = updates.tags;
+  if (updates.qualityRating !== undefined) run.qualityRating = updates.qualityRating;
+  if (updates.annotations !== undefined) run.annotations = updates.annotations;
+  return run;
+}
+
 // ── Runner ───────────────────────────────────────────────────────────
 
 export async function startRun(params: StartRunParams): Promise<AgentRun> {
@@ -160,6 +186,7 @@ export async function startRun(params: StartRunParams): Promise<AgentRun> {
 
   const abortController = new AbortController();
   activeAbortControllers.set(runId, abortController);
+  activeRuns.set(runId, run);
 
   // Emit run started
   emitEvent("run:started", { runId, config });
@@ -175,6 +202,7 @@ export async function startRun(params: StartRunParams): Promise<AgentRun> {
       });
       emitEvent("run:completed", { runId, run });
       activeAbortControllers.delete(runId);
+      activeRuns.delete(runId);
     },
   );
 
@@ -352,6 +380,12 @@ async function processRun(
             break;
           }
 
+          case "tool_call_observed":
+            // Adapter executed this tool itself (e.g. Claude CLI). Trace
+            // it via handleEvent but do NOT add to pendingToolCalls — the
+            // runner must not re-execute it via MCP.
+            break;
+
           case "error":
             hadError = true;
             break;
@@ -360,15 +394,6 @@ async function processRun(
             break;
           }
         }
-      }
-
-      // Add assistant message to conversation history
-      if (assistantText || pendingToolCalls.length > 0) {
-        messages.push({
-          role: "assistant",
-          content: assistantText,
-          ...(pendingToolCalls.length > 0 && { toolCalls: pendingToolCalls }),
-        });
       }
 
       // If the model emitted no structured tool calls, check whether it
@@ -396,6 +421,15 @@ async function processRun(
             .replace(/<tool_call>[\s\S]*?<\/tool_call>/gi, "")
             .trim();
         }
+      }
+
+      // Add assistant message to conversation history
+      if (assistantText || pendingToolCalls.length > 0) {
+        messages.push({
+          role: "assistant",
+          content: assistantText,
+          ...(pendingToolCalls.length > 0 && { toolCalls: pendingToolCalls }),
+        });
       }
 
       // Continue the loop as long as the model emitted tool calls.
@@ -507,6 +541,7 @@ async function processRun(
   run.metrics.wallTimeMs = Date.now() - startTime;
   activeAbortControllers.delete(run.id);
   runReasoningState.delete(run.id);
+  activeRuns.delete(run.id);
 
   // Persist completed run to disk
   saveRun(run).catch((err) => {
@@ -577,6 +612,31 @@ function handleEvent(run: AgentRun, event: AdapterEvent): void {
       break;
     }
 
+    case "tool_call_observed": {
+      // Same trace bookkeeping as tool_call, minus guardian (the adapter
+      // already executed the tool — we have no opportunity to gate it).
+      if (runReasoningState.get(run.id)) {
+        const closeChunk = { content: "</think>", timestamp: now };
+        run.output.chunks.push(closeChunk);
+        run.output.raw += "</think>";
+        emitEvent("run:output_chunk", { runId: run.id, chunk: closeChunk });
+        runReasoningState.set(run.id, false);
+      }
+
+      const trace: TraceEvent = {
+        id: crypto.randomUUID(),
+        timestamp: now,
+        type: "tool_call",
+        name: event.toolName ?? "unknown",
+        input: event.toolInput,
+        durationMs: 0,
+      };
+      run.trace.push(trace);
+      run.metrics.toolCallCount++;
+      emitEvent("run:trace_event", { runId: run.id, trace });
+      break;
+    }
+
     case "tool_result": {
       const trace: TraceEvent = {
         id: crypto.randomUUID(),
@@ -625,14 +685,36 @@ function handleEvent(run: AgentRun, event: AdapterEvent): void {
           run.metrics.totalTokens =
             run.metrics.totalTokensInput + run.metrics.totalTokensOutput;
 
-          // Estimate cost based on adapter model info
-          const model = getAdapter(run.config.providerId)?.info.models.find(
-            (m) => m.id === run.config.modelId,
-          );
-          if (model) {
-            run.metrics.estimatedCostUsd =
-              run.metrics.totalTokensInput * model.costPerInputToken +
-              run.metrics.totalTokensOutput * model.costPerOutputToken;
+          // Adapters that report cost directly (e.g. Claude CLI) override
+          // the per-token estimate, since they know what was actually charged.
+          if (typeof stats.costUsd === "number") {
+            run.metrics.estimatedCostUsd = stats.costUsd;
+          } else {
+            const model = getAdapter(run.config.providerId)?.info.models.find(
+              (m) => m.id === run.config.modelId,
+            );
+            if (model) {
+              run.metrics.estimatedCostUsd =
+                run.metrics.totalTokensInput * model.costPerInputToken +
+                run.metrics.totalTokensOutput * model.costPerOutputToken;
+            }
+          }
+        }
+
+        // Surface permission denials (Claude CLI) as visible trace entries
+        if (Array.isArray(stats.permissionDenials) && stats.permissionDenials.length > 0) {
+          for (const denial of stats.permissionDenials) {
+            const trace: TraceEvent = {
+              id: crypto.randomUUID(),
+              timestamp: now,
+              type: "error",
+              name: "permission_denied",
+              input: denial?.tool_input,
+              output: `Tool denied by permission policy: ${denial?.tool_name ?? "unknown"}`,
+              durationMs: 0,
+            };
+            run.trace.push(trace);
+            emitEvent("run:trace_event", { runId: run.id, trace });
           }
         }
       } catch {

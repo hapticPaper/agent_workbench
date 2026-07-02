@@ -180,18 +180,18 @@ export function AuthoringPage() {
       <div className="absolute inset-0 flex items-center justify-center">
         <div className="w-full max-w-md space-y-6 p-8">
           <div className="text-center">
-            <FolderOpen size={48} strokeWidth={1.5} className="mx-auto mb-3 text-[var(--color-accent)]" />
-            <h2 className="text-lg font-semibold text-[var(--color-text)]">
+            <FolderOpen size={48} strokeWidth={1.5} className="mx-auto mb-3 text-[var(--ui-accent)]" />
+            <h2 className="text-lg font-semibold text-[var(--ui-fg)]">
               Create your first workspace
             </h2>
-            <p className="mt-1 text-sm text-[var(--color-text-muted)]">
+            <p className="mt-1 text-sm text-[var(--ui-fg-muted)]">
               A workspace groups your skills, playbooks, agent runs, and comparisons together.
             </p>
           </div>
 
           <div className="space-y-3">
             <div>
-              <label className="mb-1 block text-xs font-medium text-[var(--color-text-muted)]">
+              <label className="mb-1 block text-xs font-medium text-[var(--ui-fg-muted)]">
                 Workspace Name
               </label>
               <input
@@ -201,40 +201,40 @@ export function AuthoringPage() {
                 onChange={(e) => setNewName(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && handleCreateWorkspace()}
                 autoFocus
-                className="w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-3 py-2 text-sm outline-none focus:border-[var(--color-accent)]"
+                className="w-full rounded-lg border border-[var(--ui-border)] bg-[var(--ui-bg-elev)] px-3 py-2 text-sm outline-none focus:border-[var(--ui-accent)]"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-[var(--color-text-muted)]">
+              <label className="mb-1 block text-xs font-medium text-[var(--ui-fg-muted)]">
                 Project Root Folder
               </label>
               <div className="flex gap-2">
-                <div className="flex min-w-0 flex-1 items-center rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-3 py-2">
-                  <span className={`truncate text-sm ${newPath ? "text-[var(--color-text)]" : "text-[var(--color-text-muted)]"}`}>
+                <div className="flex min-w-0 flex-1 items-center rounded-lg border border-[var(--ui-border)] bg-[var(--ui-bg-elev)] px-3 py-2">
+                  <span className={`truncate text-sm ${newPath ? "text-[var(--ui-fg)]" : "text-[var(--ui-fg-muted)]"}`}>
                     {newPath || "No folder selected"}
                   </span>
                 </div>
                 <button
                   onClick={() => handleBrowseFolder(setNewPath)}
-                  className="flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-3 py-2 text-sm text-[var(--color-text-muted)] transition-colors hover:border-[var(--color-accent)] hover:text-[var(--color-text)]"
+                  className="flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-bg-elev)] px-3 py-2 text-sm text-[var(--ui-fg-muted)] transition-colors hover:border-[var(--ui-accent)] hover:text-[var(--ui-fg)]"
                 >
                   <FolderOpen size={14} />
                   Browse
                 </button>
               </div>
-              <p className="mt-1 text-xs text-[var(--color-text-muted)]">
+              <p className="mt-1 text-xs text-[var(--ui-fg-muted)]">
                 The folder containing your skills, playbooks, and project files. You can set this later.
               </p>
             </div>
 
             {createError && (
-              <p className="text-sm text-[var(--color-error)]">{createError}</p>
+              <p className="text-sm text-[var(--ui-error)]">{createError}</p>
             )}
 
             <button
               onClick={handleCreateWorkspace}
               disabled={!newName.trim() || creating}
-              className="flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--color-accent)] px-4 py-2.5 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
+              className="flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--ui-accent)] px-4 py-2.5 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
             >
               {creating ? <Loader2 size={16} className="animate-spin" /> : <Plus size={16} />}
               {creating ? "Creating..." : "Create Workspace"}
@@ -250,7 +250,7 @@ export function AuthoringPage() {
     return (
       <div className="absolute inset-0 flex items-center justify-center">
         <div className="w-full max-w-md space-y-4 p-8">
-          <h2 className="text-center text-lg font-semibold text-[var(--color-text)]">
+          <h2 className="text-center text-lg font-semibold text-[var(--ui-fg)]">
             Select a workspace
           </h2>
           <div className="space-y-2">
@@ -258,13 +258,13 @@ export function AuthoringPage() {
               <button
                 key={ws.id}
                 onClick={() => setActiveWorkspace(ws.id)}
-                className="flex w-full items-center gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-4 py-3 text-left transition-colors hover:border-[var(--color-accent)]"
+                className="flex w-full items-center gap-3 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-bg-elev)] px-4 py-3 text-left transition-colors hover:border-[var(--ui-accent)]"
               >
-                <FolderOpen size={18} className="text-[var(--color-accent)]" />
+                <FolderOpen size={18} className="text-[var(--ui-accent)]" />
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-medium">{ws.name}</div>
                   {ws.settings.rootPath && (
-                    <div className="text-xs text-[var(--color-text-muted)] truncate">
+                    <div className="text-xs text-[var(--ui-fg-muted)] truncate">
                       {ws.settings.rootPath}
                     </div>
                   )}
@@ -283,11 +283,11 @@ export function AuthoringPage() {
       <div className="absolute inset-0 flex items-center justify-center">
         <div className="w-full max-w-md space-y-5 p-8">
           <div className="text-center">
-            <FolderOpen size={40} strokeWidth={1.5} className="mx-auto mb-3 text-[var(--color-text-muted)]" />
-            <h2 className="text-base font-semibold text-[var(--color-text)]">
+            <FolderOpen size={40} strokeWidth={1.5} className="mx-auto mb-3 text-[var(--ui-fg-muted)]" />
+            <h2 className="text-base font-semibold text-[var(--ui-fg)]">
               Set a root path for &ldquo;{activeWorkspace.name}&rdquo;
             </h2>
-            <p className="mt-1 text-sm text-[var(--color-text-muted)]">
+            <p className="mt-1 text-sm text-[var(--ui-fg-muted)]">
               Point this workspace to a folder so you can browse and edit files.
             </p>
           </div>
@@ -295,7 +295,7 @@ export function AuthoringPage() {
             <button
               onClick={handlePickAndSaveRoot}
               disabled={savingRoot}
-              className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-[var(--color-accent)] px-4 py-2.5 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
+              className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-[var(--ui-accent)] px-4 py-2.5 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
             >
               {savingRoot ? (
                 <Loader2 size={16} className="animate-spin" />
@@ -306,7 +306,7 @@ export function AuthoringPage() {
             </button>
             <button
               onClick={() => navigate("/settings")}
-              className="flex items-center gap-1.5 rounded-lg border border-[var(--color-border)] px-4 py-2.5 text-sm text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+              className="flex items-center gap-1.5 rounded-lg border border-[var(--ui-border)] px-4 py-2.5 text-sm text-[var(--ui-fg-muted)] hover:text-[var(--ui-fg)]"
             >
               <Settings size={14} />
               Settings
@@ -321,23 +321,23 @@ export function AuthoringPage() {
   return (
     <div className="absolute inset-0 flex flex-col overflow-hidden">
       {/* Tab bar */}
-      <div className="flex items-center border-b border-[var(--color-border)]">
+      <div className="flex items-center border-b border-[var(--ui-border)]">
         <div className="flex flex-1 overflow-x-auto">
           {openFiles.map((f) => (
             <button
               key={f.id}
               onClick={() => setActiveFile(f.id)}
-              className={`group flex items-center gap-1.5 border-r border-[var(--color-border)] px-3 py-1.5 text-xs ${
+              className={`group flex items-center gap-1.5 border-r border-[var(--ui-border)] px-3 py-1.5 text-xs ${
                 f.id === activeFileId
-                  ? "bg-[var(--color-bg-primary)] text-[var(--color-text)]"
-                  : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+                  ? "bg-[var(--ui-bg)] text-[var(--ui-fg)]"
+                  : "text-[var(--ui-fg-muted)] hover:text-[var(--ui-fg)]"
               }`}
             >
               <span className="max-w-32 truncate">
                 {f.path.split("/").pop() ?? f.id}
               </span>
               {f.isDirty && (
-                <span className="h-1.5 w-1.5 rounded-full bg-[var(--color-accent)]" />
+                <span className="h-1.5 w-1.5 rounded-full bg-[var(--ui-accent)]" />
               )}
               <button
                 onClick={(e) => {
@@ -355,14 +355,14 @@ export function AuthoringPage() {
           {activeFile?.isDirty && (
             <button
               onClick={handleSave}
-              className="flex items-center gap-1 px-2 py-1 text-xs text-[var(--color-accent)] hover:opacity-80"
+              className="flex items-center gap-1 px-2 py-1 text-xs text-[var(--ui-accent)] hover:opacity-80"
             >
               <Save className="h-3 w-3" /> Save
             </button>
           )}
           <button
             onClick={() => setShowImport(true)}
-            className="flex items-center gap-1 px-2 py-1 text-xs text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+            className="flex items-center gap-1 px-2 py-1 text-xs text-[var(--ui-fg-muted)] hover:text-[var(--ui-fg)]"
             title="Import skill or playbook"
           >
             <Import className="h-3 w-3" /> Import
@@ -373,25 +373,25 @@ export function AuthoringPage() {
       {/* Import dialog */}
       {showImport && (
         <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="w-full max-w-xl rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[var(--color-border)] px-4 py-3">
-              <h3 className="text-sm font-semibold text-[var(--color-text)]">
+          <div className="w-full max-w-xl rounded-lg border border-[var(--ui-border)] bg-[var(--ui-bg-elev)] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[var(--ui-border)] px-4 py-3">
+              <h3 className="text-sm font-semibold text-[var(--ui-fg)]">
                 Import Skill / Playbook
               </h3>
-              <button onClick={resetImport} className="text-[var(--color-text-muted)] hover:text-[var(--color-text)]">
+              <button onClick={resetImport} className="text-[var(--ui-fg-muted)] hover:text-[var(--ui-fg)]">
                 <X size={16} />
               </button>
             </div>
 
             <div className="space-y-3 p-4">
               {/* Type selector — segmented control */}
-              <div className="inline-flex rounded-lg border border-[var(--color-border)] p-0.5">
+              <div className="inline-flex rounded-lg border border-[var(--ui-border)] p-0.5">
                 <button
                   onClick={() => setImportType("skill")}
                   className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                     importType === "skill"
-                      ? "bg-[var(--color-accent)] text-white"
-                      : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+                      ? "bg-[var(--ui-accent)] text-white"
+                      : "text-[var(--ui-fg-muted)] hover:text-[var(--ui-fg)]"
                   }`}
                 >
                   <FileText size={12} /> Skill
@@ -400,8 +400,8 @@ export function AuthoringPage() {
                   onClick={() => setImportType("playbook")}
                   className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                     importType === "playbook"
-                      ? "bg-[var(--color-accent)] text-white"
-                      : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+                      ? "bg-[var(--ui-accent)] text-white"
+                      : "text-[var(--ui-fg-muted)] hover:text-[var(--ui-fg)]"
                   }`}
                 >
                   <BookOpen size={12} /> Playbook
@@ -414,7 +414,7 @@ export function AuthoringPage() {
                 onChange={(e) => setImportContent(e.target.value)}
                 placeholder={`Paste your ${importType} content here...\n\nSupported formats: Claude Code (--- frontmatter), OpenClaw (JSON), Charlie Labs (YAML), Custom (markdown)`}
                 rows={10}
-                className="w-full resize-y rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-primary)] p-3 font-mono text-xs text-[var(--color-text)] outline-none focus:border-[var(--color-accent)]"
+                className="w-full resize-y rounded-lg border border-[var(--ui-border)] bg-[var(--ui-bg)] p-3 font-mono text-xs text-[var(--ui-fg)] outline-none focus:border-[var(--ui-accent)]"
               />
 
               {/* Filename */}
@@ -423,9 +423,9 @@ export function AuthoringPage() {
                 value={importFilename}
                 onChange={(e) => setImportFilename(e.target.value)}
                 placeholder={`${importType === "skill" ? "my-skill" : "my-playbook"}.md`}
-                className="w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-2 text-sm outline-none focus:border-[var(--color-accent)]"
+                className="w-full rounded-lg border border-[var(--ui-border)] bg-[var(--ui-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--ui-accent)]"
               />
-              <p className="text-[10px] text-[var(--color-text-muted)]">
+              <p className="text-[10px] text-[var(--ui-fg-muted)]">
                 Will be saved to: {rootPath}/{importType === "skill" ? "skills" : "playbooks"}/{importFilename || "..."}
               </p>
 
@@ -434,13 +434,13 @@ export function AuthoringPage() {
                 <button
                   onClick={handleDetectFormat}
                   disabled={!importContent.trim() || detecting}
-                  className="flex items-center gap-1.5 rounded-lg border border-[var(--color-border)] px-3 py-1.5 text-xs font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text)] disabled:opacity-50"
+                  className="flex items-center gap-1.5 rounded-lg border border-[var(--ui-border)] px-3 py-1.5 text-xs font-medium text-[var(--ui-fg-muted)] hover:text-[var(--ui-fg)] disabled:opacity-50"
                 >
                   {detecting && <Loader2 size={12} className="animate-spin" />}
                   {detecting ? "Detecting..." : "Detect Format"}
                 </button>
                 {importResult && (
-                  <span className="flex items-center gap-1.5 text-xs text-[var(--color-success)]">
+                  <span className="flex items-center gap-1.5 text-xs text-[var(--ui-success)]">
                     Detected: {importResult && "format" in importResult ? (importResult as ParsedSkill).format : "custom"}
                     {" \u2014 "}{importResult.name}
                   </span>
@@ -448,21 +448,21 @@ export function AuthoringPage() {
               </div>
 
               {importError && (
-                <p className="text-xs text-[var(--color-error)]">{importError}</p>
+                <p className="text-xs text-[var(--ui-error)]">{importError}</p>
               )}
 
               {/* Actions */}
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   onClick={resetImport}
-                  className="rounded-lg px-4 py-2 text-sm text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+                  className="rounded-lg px-4 py-2 text-sm text-[var(--ui-fg-muted)] hover:text-[var(--ui-fg)]"
                 >
                   Cancel
                 </button>
                 <button
                   onClick={handleImportSave}
                   disabled={!importContent.trim() || !importFilename.trim() || importSaving}
-                  className="flex items-center gap-1.5 rounded-lg bg-[var(--color-accent)] px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
+                  className="flex items-center gap-1.5 rounded-lg bg-[var(--ui-accent)] px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
                 >
                   {importSaving && <Loader2 size={14} className="animate-spin" />}
                   {importSaving ? "Saving..." : `Save to ${importType === "skill" ? "skills" : "playbooks"}/`}
@@ -483,13 +483,13 @@ export function AuthoringPage() {
           <FileTreePanel rootPath={rootPath} />
         </Panel>
 
-        <Separator className="w-1.5 cursor-col-resize bg-[var(--color-border)] transition-colors hover:bg-[var(--color-accent)]" />
+        <Separator className="w-1.5 cursor-col-resize bg-[var(--ui-border)] transition-colors hover:bg-[var(--ui-accent)]" />
 
         {/* Editor */}
         <Panel id="editor" defaultSize="40%" minSize="25%">
           {activeFile ? (
             <div className="flex h-full flex-col">
-              <div className="border-b border-[var(--color-border)] px-4 py-2 text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
+              <div className="border-b border-[var(--ui-border)] px-4 py-2 text-xs font-medium uppercase tracking-wide text-[var(--ui-fg-muted)]">
                 Editor
               </div>
               <textarea
@@ -504,11 +504,11 @@ export function AuthoringPage() {
                   }
                 }}
                 spellCheck={false}
-                className="flex-1 resize-none bg-transparent p-4 font-mono text-sm text-[var(--color-text)] outline-none"
+                className="flex-1 resize-none bg-transparent p-4 font-mono text-sm text-[var(--ui-fg)] outline-none"
               />
             </div>
           ) : (
-            <div className="flex h-full flex-col items-center justify-center gap-2 text-[var(--color-text-muted)]">
+            <div className="flex h-full flex-col items-center justify-center gap-2 text-[var(--ui-fg-muted)]">
               <FileText size={32} strokeWidth={1} className="opacity-30" />
               <p className="text-sm">Select a file from the tree to start editing</p>
               <p className="text-xs opacity-60">Or create a new file with the + button</p>
@@ -516,7 +516,7 @@ export function AuthoringPage() {
           )}
         </Panel>
 
-        <Separator className="w-1.5 cursor-col-resize bg-[var(--color-border)] transition-colors hover:bg-[var(--color-accent)]" />
+        <Separator className="w-1.5 cursor-col-resize bg-[var(--ui-border)] transition-colors hover:bg-[var(--ui-accent)]" />
 
         {/* Preview */}
         <Panel id="preview" defaultSize="40%" minSize="25%">

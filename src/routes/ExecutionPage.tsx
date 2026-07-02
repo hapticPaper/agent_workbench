@@ -3,7 +3,11 @@ import { useAppStore } from "../stores/useAppStore";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { sidecarCall } from "../lib/sidecar";
 import { compileMdx, type MdxCompileResult } from "../lib/mdx";
+import { renderRenderedHtml, sanitizeFilename } from "../lib/exportHtml";
+import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { ErrorBoundary } from "../components/ErrorBoundary";
+import { LinkPreviewProvider } from "../components/mdx/MdxLink";
+import { LinkPreviewModal } from "../components/viewer/LinkPreviewModal";
 import type { AgentRun, TraceEvent } from "../../shared/types/models";
 import {
   Square,
@@ -91,10 +95,10 @@ function RunsList() {
     <div className="absolute inset-0 overflow-auto">
       <div className="mx-auto max-w-2xl p-6">
         <div className="mb-4 flex items-center justify-between">
-          <h1 className="text-lg font-semibold text-[var(--color-text)]">Runs</h1>
+          <h1 className="text-lg font-semibold text-[var(--ui-fg)]">Runs</h1>
           <button
             onClick={() => navigate("/run")}
-            className="flex items-center gap-1.5 rounded bg-[var(--color-accent)] px-3 py-1.5 text-sm text-white hover:opacity-90"
+            className="flex items-center gap-1.5 rounded bg-[var(--ui-accent)] px-3 py-1.5 text-sm text-white hover:opacity-90"
           >
             <Play className="h-3.5 w-3.5" /> New Run
           </button>
@@ -102,7 +106,7 @@ function RunsList() {
 
         {allRuns.length === 0 ? (
           <div className="py-12 text-center">
-            <p className="text-sm text-[var(--color-text-muted)]">
+            <p className="text-sm text-[var(--ui-fg-muted)]">
               No runs yet. Configure and launch one.
             </p>
           </div>
@@ -112,27 +116,27 @@ function RunsList() {
               <button
                 key={run.id}
                 onClick={() => navigate(`/execution/${run.id}`)}
-                className="flex w-full items-center gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-4 py-3 text-left transition-colors hover:border-[var(--color-accent)]/50"
+                className="flex w-full items-center gap-3 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-bg)] px-4 py-3 text-left transition-colors hover:border-[var(--ui-accent)]/50"
               >
                 <RunStatusIcon status={run.status} />
                 <div className="flex-1 min-w-0">
                   {run.label ? (
-                    <div className="flex items-center gap-1.5 text-sm font-medium text-[var(--color-text)]">
-                      <Tag className="h-3 w-3 shrink-0 text-[var(--color-accent)]" />
+                    <div className="flex items-center gap-1.5 text-sm font-medium text-[var(--ui-fg)]">
+                      <Tag className="h-3 w-3 shrink-0 text-[var(--ui-accent)]" />
                       {run.label}
                     </div>
                   ) : (
-                    <div className="text-sm font-medium text-[var(--color-text)]">
+                    <div className="text-sm font-medium text-[var(--ui-fg)]">
                       {run.config.providerId}/{run.config.modelId}
                     </div>
                   )}
-                  <div className="mt-0.5 truncate text-xs text-[var(--color-text-muted)]">
+                  <div className="mt-0.5 truncate text-xs text-[var(--ui-fg-muted)]">
                     {run.label
                       ? `${run.config.providerId}/${run.config.modelId}`
                       : run.config.prompt || "(skill-only run)"}
                   </div>
                 </div>
-                <div className="shrink-0 text-right text-xs text-[var(--color-text-muted)]">
+                <div className="shrink-0 text-right text-xs text-[var(--ui-fg-muted)]">
                   <div>{formatTimestamp(run.startedAt)}</div>
                   {run.metrics.totalTokens > 0 && (
                     <div className="mt-0.5 font-mono">
@@ -227,7 +231,7 @@ function MergePanel({ runId }: { runId: string }) {
 
   if (loading) {
     return (
-      <div className="flex items-center gap-2 p-3 text-xs text-[var(--color-text-muted)]">
+      <div className="flex items-center gap-2 p-3 text-xs text-[var(--ui-fg-muted)]">
         <Loader2 className="h-3 w-3 animate-spin" /> Loading changes...
       </div>
     );
@@ -235,7 +239,7 @@ function MergePanel({ runId }: { runId: string }) {
 
   if (changes.length === 0) {
     return (
-      <p className="p-3 text-xs text-[var(--color-text-muted)]">No file changes detected.</p>
+      <p className="p-3 text-xs text-[var(--ui-fg-muted)]">No file changes detected.</p>
     );
   }
 
@@ -248,32 +252,32 @@ function MergePanel({ runId }: { runId: string }) {
         {changes.map((c) => {
           const isExpanded = expanded === c.relativePath;
           return (
-            <div key={c.relativePath} className="rounded border border-[var(--color-border)]">
+            <div key={c.relativePath} className="rounded border border-[var(--ui-border)]">
               <div className="flex items-center gap-2 px-2 py-1.5 text-xs">
                 <input
                   type="checkbox"
                   checked={selected.has(c.relativePath)}
                   onChange={() => toggleSelect(c.relativePath)}
-                  className="h-3 w-3 cursor-pointer accent-[var(--color-accent)]"
+                  className="h-3 w-3 cursor-pointer accent-[var(--ui-accent)]"
                 />
                 <FileDiff className={`h-3 w-3 shrink-0 ${typeColor[c.type]}`} />
-                <span className="flex-1 truncate font-mono text-[var(--color-text)]">
+                <span className="flex-1 truncate font-mono text-[var(--ui-fg)]">
                   {c.relativePath}
                 </span>
                 <span className={`shrink-0 ${typeColor[c.type]}`}>{typeLabel[c.type]}</span>
                 <button
                   onClick={() => setExpanded(isExpanded ? null : c.relativePath)}
-                  className="text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+                  className="text-[var(--ui-fg-muted)] hover:text-[var(--ui-fg)]"
                 >
                   {isExpanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
                 </button>
               </div>
               {isExpanded && (
-                <div className="border-t border-[var(--color-border)] bg-[var(--color-bg-secondary)]">
+                <div className="border-t border-[var(--ui-border)] bg-[var(--ui-bg-elev)]">
                   {c.originalContent !== null && (
-                    <div className="border-b border-[var(--color-border)] p-2">
+                    <div className="border-b border-[var(--ui-border)] p-2">
                       <div className="mb-1 text-[10px] uppercase text-red-400">Original</div>
-                      <pre className="max-h-40 overflow-auto whitespace-pre-wrap font-mono text-[10px] text-[var(--color-text-muted)]">
+                      <pre className="max-h-40 overflow-auto whitespace-pre-wrap font-mono text-[10px] text-[var(--ui-fg-muted)]">
                         {c.originalContent}
                       </pre>
                     </div>
@@ -281,7 +285,7 @@ function MergePanel({ runId }: { runId: string }) {
                   {c.newContent !== null && (
                     <div className="p-2">
                       <div className="mb-1 text-[10px] uppercase text-green-400">New</div>
-                      <pre className="max-h-40 overflow-auto whitespace-pre-wrap font-mono text-[10px] text-[var(--color-text-muted)]">
+                      <pre className="max-h-40 overflow-auto whitespace-pre-wrap font-mono text-[10px] text-[var(--ui-fg-muted)]">
                         {c.newContent}
                       </pre>
                     </div>
@@ -293,14 +297,14 @@ function MergePanel({ runId }: { runId: string }) {
         })}
       </div>
       {merged ? (
-        <div className="flex items-center gap-1.5 rounded bg-[var(--color-success)]/10 px-3 py-2 text-xs text-[var(--color-success)]">
+        <div className="flex items-center gap-1.5 rounded bg-[var(--ui-success)]/10 px-3 py-2 text-xs text-[var(--ui-success)]">
           <Check className="h-3 w-3" /> {selected.size} file{selected.size !== 1 ? "s" : ""} applied to originals
         </div>
       ) : (
         <button
           onClick={handleMerge}
           disabled={merging || selected.size === 0}
-          className="flex items-center justify-center gap-1.5 rounded bg-[var(--color-accent)] px-3 py-2 text-xs text-white hover:opacity-90 disabled:opacity-40"
+          className="flex items-center justify-center gap-1.5 rounded bg-[var(--ui-accent)] px-3 py-2 text-xs text-white hover:opacity-90 disabled:opacity-40"
         >
           {merging ? <Loader2 className="h-3 w-3 animate-spin" /> : <GitMerge className="h-3 w-3" />}
           Apply {selected.size} change{selected.size !== 1 ? "s" : ""} to originals
@@ -340,6 +344,8 @@ function RunDetail({ runId }: { runId: string }) {
   const [selectedFileIdx, setSelectedFileIdx] = useState(0);
   const [savingFile, setSavingFile] = useState(false);
   const [savedPath, setSavedPath] = useState<string | null>(null);
+  const [exportingHtml, setExportingHtml] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
   const outputRef = useRef<HTMLPreElement>(null);
   useEffect(() => {
@@ -417,13 +423,42 @@ function RunDetail({ runId }: { runId: string }) {
     }
   };
 
+  const handleExportHtml = async (
+    Component: React.ComponentType | null,
+    title: string,
+    subtitle: string | undefined,
+    defaultName: string,
+  ) => {
+    if (!Component) return;
+    const suggested = `${sanitizeFilename(defaultName)}.html`;
+    const destPath = await saveDialog({
+      title: "Export rendered output",
+      defaultPath: suggested,
+      filters: [{ name: "HTML", extensions: ["html"] }],
+    });
+    if (!destPath) return;
+
+    setExportingHtml(true);
+    try {
+      const html = await renderRenderedHtml(Component, { title, subtitle });
+      await sidecarCall<{ ok: boolean; path: string }>("saveOutputFile", {
+        content: html,
+        destPath,
+      });
+    } catch (err) {
+      console.error("Failed to export HTML:", err);
+    } finally {
+      setExportingHtml(false);
+    }
+  };
+
   if (!run) {
     return (
-      <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 text-[var(--color-text-muted)]">
+      <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 text-[var(--ui-fg-muted)]">
         <p className="text-sm">Run not found.</p>
         <button
           onClick={() => navigate("/execution")}
-          className="rounded bg-[var(--color-accent)] px-4 py-2 text-sm text-white hover:opacity-90"
+          className="rounded bg-[var(--ui-accent)] px-4 py-2 text-sm text-white hover:opacity-90"
         >
           Back to Runs
         </button>
@@ -459,10 +494,10 @@ function RunDetail({ runId }: { runId: string }) {
   return (
     <div className="absolute inset-0 flex flex-col overflow-hidden">
       {/* Header */}
-      <div className="flex items-center gap-3 border-b border-[var(--color-border)] px-4 py-3">
+      <div className="flex items-center gap-3 border-b border-[var(--ui-border)] px-4 py-3">
         <button
           onClick={() => navigate("/execution")}
-          className="text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+          className="text-[var(--ui-fg-muted)] hover:text-[var(--ui-fg)]"
           title="Back to runs"
         >
           <ArrowLeft className="h-4 w-4" />
@@ -472,8 +507,8 @@ function RunDetail({ runId }: { runId: string }) {
             <span className={statusColor[run.status] ?? ""}>
               {run.status.toUpperCase()}
             </span>
-            <span className="text-[var(--color-text-muted)]">·</span>
-            <span className="text-[var(--color-text-muted)]">
+            <span className="text-[var(--ui-fg-muted)]">·</span>
+            <span className="text-[var(--ui-fg-muted)]">
               {run.config.providerId}/{run.config.modelId}
             </span>
           </div>
@@ -497,7 +532,7 @@ function RunDetail({ runId }: { runId: string }) {
                   }
                 }}
                 placeholder="Add a label..."
-                className="w-64 rounded border border-[var(--color-accent)] bg-transparent px-1.5 py-0.5 text-xs text-[var(--color-text)] outline-none"
+                className="w-64 rounded border border-[var(--ui-accent)] bg-transparent px-1.5 py-0.5 text-xs text-[var(--ui-fg)] outline-none"
                 autoFocus
               />
             ) : (
@@ -506,13 +541,13 @@ function RunDetail({ runId }: { runId: string }) {
                   setLabelDraft(run.label ?? "");
                   setEditingLabel(true);
                 }}
-                className="flex items-center gap-1 rounded px-1 py-0.5 text-xs text-[var(--color-text-muted)] hover:bg-[var(--color-bg-secondary)] hover:text-[var(--color-text)]"
+                className="flex items-center gap-1 rounded px-1 py-0.5 text-xs text-[var(--ui-fg-muted)] hover:bg-[var(--ui-bg-elev)] hover:text-[var(--ui-fg)]"
                 title="Edit label"
               >
                 {run.label ? (
                   <>
-                    <Tag className="h-3 w-3 text-[var(--color-accent)]" />
-                    <span className="text-[var(--color-text)]">{run.label}</span>
+                    <Tag className="h-3 w-3 text-[var(--ui-accent)]" />
+                    <span className="text-[var(--ui-fg)]">{run.label}</span>
                     <Pencil className="h-2.5 w-2.5 opacity-0 group-hover:opacity-100" />
                   </>
                 ) : (
@@ -535,7 +570,7 @@ function RunDetail({ runId }: { runId: string }) {
         ) : (
           <button
             onClick={handleRerun}
-            className="flex items-center gap-1 rounded border border-[var(--color-accent)]/30 px-3 py-1 text-sm text-[var(--color-accent)] hover:bg-[var(--color-accent)]/10"
+            className="flex items-center gap-1 rounded border border-[var(--ui-accent)]/30 px-3 py-1 text-sm text-[var(--ui-accent)] hover:bg-[var(--ui-accent)]/10"
           >
             <RotateCw className="h-3 w-3" /> Re-run
           </button>
@@ -545,21 +580,21 @@ function RunDetail({ runId }: { runId: string }) {
       {/* Body — content + sidebar */}
       <div className="flex flex-1 overflow-hidden">
         {/* Main content panel */}
-        <div className="flex flex-1 flex-col overflow-hidden border-r border-[var(--color-border)]">
+        <div className="relative flex flex-1 flex-col overflow-hidden border-r border-[var(--ui-border)]">
           {/* Toolbar */}
-          <div className="flex items-center gap-1 border-b border-[var(--color-border)] px-3 py-1.5">
+          <div className="flex items-center gap-1 border-b border-[var(--ui-border)] px-3 py-1.5">
             {hasFileOutputs ? (
               <>
-                <Eye className="h-3 w-3 text-[var(--color-accent)]" />
+                <Eye className="h-3 w-3 text-[var(--ui-accent)]" />
                 {fileOutputs.length === 1 ? (
-                  <span className="truncate text-xs font-medium text-[var(--color-text)]">
+                  <span className="truncate text-xs font-medium text-[var(--ui-fg)]">
                     {selectedFile?.fileName}
                   </span>
                 ) : (
                   <select
                     value={selectedFileIdx}
                     onChange={(e) => setSelectedFileIdx(Number(e.target.value))}
-                    className="truncate rounded bg-transparent text-xs text-[var(--color-text)] outline-none"
+                    className="truncate rounded bg-transparent text-xs text-[var(--ui-fg)] outline-none"
                     title="Select output file"
                   >
                     {fileOutputs.map((f, i) => (
@@ -569,15 +604,15 @@ function RunDetail({ runId }: { runId: string }) {
                 )}
                 <div className="ml-auto flex items-center gap-1.5">
                   {compilingFile && (
-                    <span className="text-[10px] text-[var(--color-text-muted)]">Compiling...</span>
+                    <span className="text-[10px] text-[var(--ui-fg-muted)]">Compiling...</span>
                   )}
                   {!compilingFile && fileMdx.error && (
-                    <span className="flex items-center gap-1 text-[10px] text-[var(--color-error)]">
+                    <span className="flex items-center gap-1 text-[10px] text-[var(--ui-error)]">
                       <AlertTriangle className="h-3 w-3" /> Render failed
                     </span>
                   )}
                   {savedPath && (
-                    <span className="flex items-center gap-1 text-[10px] text-[var(--color-success)]">
+                    <span className="flex items-center gap-1 text-[10px] text-[var(--ui-success)]">
                       <Check className="h-3 w-3" /> Saved
                     </span>
                   )}
@@ -585,12 +620,31 @@ function RunDetail({ runId }: { runId: string }) {
                     type="button"
                     onClick={handleSaveFile}
                     disabled={savingFile}
-                    className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-[var(--color-accent)] hover:bg-[var(--color-accent)]/10 disabled:opacity-40"
+                    className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-[var(--ui-accent)] hover:bg-[var(--ui-accent)]/10 disabled:opacity-40"
                     title="Save to workspace"
                   >
                     {savingFile ? <Loader2 className="h-3 w-3 animate-spin" /> : <Download className="h-3 w-3" />}
                     Save
                   </button>
+                  {fileMdx.Component && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleExportHtml(
+                          fileMdx.Component,
+                          selectedFile?.fileName ?? "output",
+                          `${run.config.providerId}/${run.config.modelId} · ${formatTimestamp(run.startedAt)}`,
+                          (selectedFile?.fileName ?? "output").replace(/\.[^/.]+$/, ""),
+                        )
+                      }
+                      disabled={exportingHtml}
+                      className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-[var(--ui-accent)] hover:bg-[var(--ui-accent)]/10 disabled:opacity-40"
+                      title="Export rendered output as standalone HTML"
+                    >
+                      {exportingHtml ? <Loader2 className="h-3 w-3 animate-spin" /> : <FileText className="h-3 w-3" />}
+                      Export HTML
+                    </button>
+                  )}
                 </div>
               </>
             ) : (
@@ -599,8 +653,8 @@ function RunDetail({ runId }: { runId: string }) {
                   onClick={() => setResponseMode("raw")}
                   className={`flex items-center gap-1 rounded px-2 py-1 text-xs transition-colors ${
                     responseMode === "raw"
-                      ? "bg-[var(--color-accent)]/10 text-[var(--color-accent)]"
-                      : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+                      ? "bg-[var(--ui-accent)]/10 text-[var(--ui-accent)]"
+                      : "text-[var(--ui-fg-muted)] hover:text-[var(--ui-fg)]"
                   }`}
                 >
                   <Code className="h-3 w-3" /> Response
@@ -610,11 +664,30 @@ function RunDetail({ runId }: { runId: string }) {
                     onClick={() => setResponseMode("rendered")}
                     className={`flex items-center gap-1 rounded px-2 py-1 text-xs transition-colors ${
                       responseMode === "rendered"
-                        ? "bg-[var(--color-accent)]/10 text-[var(--color-accent)]"
-                        : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+                        ? "bg-[var(--ui-accent)]/10 text-[var(--ui-accent)]"
+                        : "text-[var(--ui-fg-muted)] hover:text-[var(--ui-fg)]"
                     }`}
                   >
                     <Eye className="h-3 w-3" /> Rendered
+                  </button>
+                )}
+                {responseMode === "rendered" && responseMdx.Component && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleExportHtml(
+                        responseMdx.Component,
+                        run.label?.trim() || `${run.config.providerId}/${run.config.modelId}`,
+                        `${run.config.providerId}/${run.config.modelId} · ${formatTimestamp(run.startedAt)}`,
+                        run.label?.trim() || `run-${run.id.slice(0, 8)}`,
+                      )
+                    }
+                    disabled={exportingHtml}
+                    className="ml-auto flex items-center gap-1 rounded px-2 py-1 text-xs text-[var(--ui-accent)] hover:bg-[var(--ui-accent)]/10 disabled:opacity-40"
+                    title="Export rendered output as standalone HTML"
+                  >
+                    {exportingHtml ? <Loader2 className="h-3 w-3 animate-spin" /> : <FileText className="h-3 w-3" />}
+                    Export HTML
                   </button>
                 )}
               </>
@@ -626,68 +699,78 @@ function RunDetail({ runId }: { runId: string }) {
             /* File output: rendered MDX, falls back to raw source on error */
             <div className="flex-1 overflow-auto p-4">
               {compilingFile ? (
-                <p className="text-sm text-[var(--color-text-muted)]">Compiling MDX...</p>
+                <p className="text-sm text-[var(--ui-fg-muted)]">Compiling MDX...</p>
               ) : fileMdx.Component ? (
                 <ErrorBoundary>
-                  <div className="prose prose-invert max-w-none text-sm text-[var(--color-text)]">
-                    <fileMdx.Component />
+                  <div className="mdx-prose">
+                    <LinkPreviewProvider openInModal={setPreviewUrl}>
+                      <fileMdx.Component />
+                    </LinkPreviewProvider>
                   </div>
                 </ErrorBoundary>
               ) : fileMdx.error ? (
-                <pre className="whitespace-pre-wrap font-mono text-xs leading-relaxed text-[var(--color-text)]">
+                <pre className="whitespace-pre-wrap font-mono text-xs leading-relaxed text-[var(--ui-fg)]">
                   {selectedFile?.content ?? "No file content"}
                 </pre>
               ) : (
-                <p className="text-sm text-[var(--color-text-muted)]">Waiting for compilation...</p>
+                <p className="text-sm text-[var(--ui-fg-muted)]">Waiting for compilation...</p>
               )}
             </div>
           ) : responseMode === "raw" ? (
             /* Streamed response: raw text */
             <pre
               ref={outputRef}
-              className="flex-1 overflow-auto whitespace-pre-wrap p-4 font-mono text-sm leading-relaxed text-[var(--color-text)]"
+              className="flex-1 overflow-auto whitespace-pre-wrap p-4 font-mono text-sm leading-relaxed text-[var(--ui-fg)]"
             >
               {run.output.raw || (
-                <span className="italic text-[var(--color-text-muted)]">
+                <span className="italic text-[var(--ui-fg-muted)]">
                   {isActive ? "Waiting for output..." : "The agent produced no text output. Check the trace for tool call details."}
                 </span>
               )}
               {isActive && (
-                <span className="animate-pulse text-[var(--color-accent)]">█</span>
+                <span className="animate-pulse text-[var(--ui-accent)]">█</span>
               )}
             </pre>
           ) : (
             /* Streamed response: rendered MDX */
             <div className="flex-1 overflow-auto p-4">
               {compilingResponse ? (
-                <p className="text-sm text-[var(--color-text-muted)]">Compiling MDX...</p>
+                <p className="text-sm text-[var(--ui-fg-muted)]">Compiling MDX...</p>
               ) : responseMdx.error ? (
-                <div className="rounded-lg border border-[var(--color-error)]/30 bg-[var(--color-error)]/5 p-4">
-                  <p className="mb-2 text-sm font-medium text-[var(--color-error)]">MDX Compilation Error</p>
-                  <pre className="whitespace-pre-wrap font-mono text-xs text-[var(--color-error)]/80">
+                <div className="rounded-lg border border-[var(--ui-error)]/30 bg-[var(--ui-error)]/5 p-4">
+                  <p className="mb-2 text-sm font-medium text-[var(--ui-error)]">MDX Compilation Error</p>
+                  <pre className="whitespace-pre-wrap font-mono text-xs text-[var(--ui-error)]/80">
                     {responseMdx.error}
                   </pre>
                 </div>
               ) : responseMdx.Component ? (
                 <ErrorBoundary>
-                  <div className="prose prose-invert max-w-none text-sm text-[var(--color-text)]">
-                    <responseMdx.Component />
+                  <div className="mdx-prose">
+                    <LinkPreviewProvider openInModal={setPreviewUrl}>
+                      <responseMdx.Component />
+                    </LinkPreviewProvider>
                   </div>
                 </ErrorBoundary>
               ) : (
-                <p className="text-sm text-[var(--color-text-muted)]">
+                <p className="text-sm text-[var(--ui-fg-muted)]">
                   {isActive ? "Output will compile when the run completes." : "No output to render."}
                 </p>
               )}
             </div>
+          )}
+          {previewUrl && (
+            <LinkPreviewModal
+              url={previewUrl}
+              onClose={() => setPreviewUrl(null)}
+            />
           )}
         </div>
 
         {/* Right sidebar — metrics + trace */}
         <div className="flex w-72 shrink-0 flex-col overflow-hidden">
           {/* Metrics */}
-          <div className="border-b border-[var(--color-border)]">
-            <div className="border-b border-[var(--color-border)] px-4 py-2 text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
+          <div className="border-b border-[var(--ui-border)]">
+            <div className="border-b border-[var(--ui-border)] px-4 py-2 text-xs font-medium uppercase tracking-wide text-[var(--ui-fg-muted)]">
               Metrics
             </div>
             <div className="grid grid-cols-2 gap-2 p-3 text-xs">
@@ -721,8 +804,8 @@ function RunDetail({ runId }: { runId: string }) {
 
           {/* In-place merge panel */}
           {run.config.inplace && run.status === "completed" && (
-            <div className="border-b border-[var(--color-border)]">
-              <div className="flex items-center gap-1.5 border-b border-[var(--color-border)] px-4 py-2 text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
+            <div className="border-b border-[var(--ui-border)]">
+              <div className="flex items-center gap-1.5 border-b border-[var(--ui-border)] px-4 py-2 text-xs font-medium uppercase tracking-wide text-[var(--ui-fg-muted)]">
                 <GitMerge className="h-3 w-3" /> File Changes
               </div>
               <MergePanel runId={run.id} />
@@ -731,16 +814,16 @@ function RunDetail({ runId }: { runId: string }) {
 
           {/* Trace */}
           <div className="flex flex-1 flex-col overflow-hidden">
-            <div className="border-b border-[var(--color-border)] px-4 py-2 text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
+            <div className="border-b border-[var(--ui-border)] px-4 py-2 text-xs font-medium uppercase tracking-wide text-[var(--ui-fg-muted)]">
               Trace ({run.trace.length})
             </div>
             <div className="flex-1 overflow-auto">
               {run.trace.length === 0 ? (
-                <p className="p-3 text-xs text-[var(--color-text-muted)]">
+                <p className="p-3 text-xs text-[var(--ui-fg-muted)]">
                   No trace events yet
                 </p>
               ) : (
-                <div className="divide-y divide-[var(--color-border)]">
+                <div className="divide-y divide-[var(--ui-border)]">
                   {run.trace.map((ev) => {
                     const isExpanded = expandedTraces.has(ev.id);
                     const toggleExpand = () => {
@@ -756,7 +839,7 @@ function RunDetail({ runId }: { runId: string }) {
                       error: "text-red-400",
                       thinking: "text-purple-400",
                       guardian_flag: "text-yellow-400",
-                    }[ev.type] ?? "text-[var(--color-text-muted)]";
+                    }[ev.type] ?? "text-[var(--ui-fg-muted)]";
 
                     const hasDetails = ev.input != null || ev.output != null;
 
@@ -768,12 +851,12 @@ function RunDetail({ runId }: { runId: string }) {
                         >
                           {hasDetails ? (
                             <ChevronDown
-                              className={`h-3 w-3 shrink-0 text-[var(--color-text-muted)] transition-transform ${
+                              className={`h-3 w-3 shrink-0 text-[var(--ui-fg-muted)] transition-transform ${
                                 isExpanded ? "" : "-rotate-90"
                               }`}
                             />
                           ) : (
-                            <ChevronRight className="h-3 w-3 shrink-0 text-[var(--color-text-muted)]" />
+                            <ChevronRight className="h-3 w-3 shrink-0 text-[var(--ui-fg-muted)]" />
                           )}
                           {ev.type === "tool_call" || ev.type === "tool_result" ? (
                             <Wrench className={`h-3 w-3 shrink-0 ${typeColor}`} />
@@ -782,12 +865,12 @@ function RunDetail({ runId }: { runId: string }) {
                             {ev.type === "tool_call" ? "call" : ev.type === "tool_result" ? "result" : ev.type}
                           </span>
                           {ev.name && (
-                            <span className="truncate font-mono text-[var(--color-text)]">
+                            <span className="truncate font-mono text-[var(--ui-fg)]">
                               {ev.name}
                             </span>
                           )}
                           {ev.durationMs > 0 && (
-                            <span className="ml-auto shrink-0 text-[var(--color-text-muted)]">
+                            <span className="ml-auto shrink-0 text-[var(--ui-fg-muted)]">
                               {ev.durationMs < 1000
                                 ? `${ev.durationMs}ms`
                                 : `${(ev.durationMs / 1000).toFixed(1)}s`}
@@ -799,16 +882,16 @@ function RunDetail({ runId }: { runId: string }) {
                           <div className="mt-1.5 space-y-1 pl-4">
                             {ev.input != null && (
                               <div>
-                                <span className="text-[10px] uppercase text-[var(--color-text-muted)]">Input</span>
-                                <pre className="mt-0.5 max-h-32 overflow-auto rounded bg-[var(--color-bg-secondary)] p-1.5 font-mono text-[10px] text-[var(--color-text-muted)]">
+                                <span className="text-[10px] uppercase text-[var(--ui-fg-muted)]">Input</span>
+                                <pre className="mt-0.5 max-h-32 overflow-auto rounded bg-[var(--ui-bg-elev)] p-1.5 font-mono text-[10px] text-[var(--ui-fg-muted)]">
                                   {typeof ev.input === "string" ? ev.input : JSON.stringify(ev.input, null, 2)}
                                 </pre>
                               </div>
                             )}
                             {ev.output != null && (
                               <div>
-                                <span className="text-[10px] uppercase text-[var(--color-text-muted)]">Output</span>
-                                <pre className="mt-0.5 max-h-32 overflow-auto rounded bg-[var(--color-bg-secondary)] p-1.5 font-mono text-[10px] text-[var(--color-text-muted)]">
+                                <span className="text-[10px] uppercase text-[var(--ui-fg-muted)]">Output</span>
+                                <pre className="mt-0.5 max-h-32 overflow-auto rounded bg-[var(--ui-bg-elev)] p-1.5 font-mono text-[10px] text-[var(--ui-fg-muted)]">
                                   {typeof ev.output === "string" ? ev.output : JSON.stringify(ev.output, null, 2)}
                                 </pre>
                               </div>
@@ -847,12 +930,12 @@ function MetricCard({
   value: string;
 }) {
   return (
-    <div className="rounded border border-[var(--color-border)] p-2">
-      <div className="flex items-center gap-1 text-[var(--color-text-muted)]">
+    <div className="rounded border border-[var(--ui-border)] p-2">
+      <div className="flex items-center gap-1 text-[var(--ui-fg-muted)]">
         {icon}
         <span>{label}</span>
       </div>
-      <div className="mt-1 font-mono font-medium text-[var(--color-text)]">
+      <div className="mt-1 font-mono font-medium text-[var(--ui-fg)]">
         {value}
       </div>
     </div>

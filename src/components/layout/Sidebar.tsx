@@ -115,13 +115,13 @@ export function Sidebar() {
   }
 
   return (
-    <aside className="flex h-full w-14 flex-col items-center border-r border-[var(--color-border)] bg-[var(--color-bg-secondary)] py-3">
+    <aside className="flex h-full w-14 flex-col items-center border-r border-[var(--ui-border)] bg-[var(--ui-bg-elev)] py-3">
       {/* Workspace selector */}
       <div className="mb-4">
         <button
           ref={btnRef}
           onClick={() => menuOpen ? setMenuOpen(false) : openMenu()}
-          className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--color-accent)] text-xs font-bold text-white transition-opacity hover:opacity-90"
+          className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--ui-accent)] text-xs font-bold text-white transition-opacity hover:opacity-90"
           title={activeWorkspace?.name ?? "Select workspace"}
         >
           {activeWorkspace ? activeWorkspace.name.slice(0, 2).toUpperCase() : "AW"}
@@ -130,22 +130,22 @@ export function Sidebar() {
         {menuOpen && createPortal(
           <div
             ref={menuRef}
-            className="fixed z-50 w-64 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-xl"
+            className="fixed z-50 w-64 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-bg-elev)] shadow-xl"
             style={{ top: menuPos.top, left: menuPos.left }}
           >
-            <div className="border-b border-[var(--color-border)] px-3 py-2 text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
+            <div className="border-b border-[var(--ui-border)] px-3 py-2 text-xs font-medium uppercase tracking-wide text-[var(--ui-fg-muted)]">
               Workspaces
             </div>
 
             {wsError && (
-              <div className="px-3 py-1.5 text-[10px] text-[var(--color-error)]">
+              <div className="px-3 py-1.5 text-[10px] text-[var(--ui-error)]">
                 {wsError}
               </div>
             )}
 
             <div className="max-h-48 overflow-y-auto">
               {workspaces.length === 0 && !creating && (
-                <div className="px-3 py-4 text-center text-xs text-[var(--color-text-muted)]">
+                <div className="px-3 py-4 text-center text-xs text-[var(--ui-fg-muted)]">
                   No workspaces yet. Create one to get started.
                 </div>
               )}
@@ -154,8 +154,8 @@ export function Sidebar() {
                   key={ws.id}
                   className={`group flex items-center gap-2 px-3 py-2 text-sm cursor-pointer transition-colors ${
                     ws.id === activeWorkspaceId
-                      ? "bg-[var(--color-bg-hover)] text-[var(--color-accent)]"
-                      : "text-[var(--color-text)] hover:bg-[var(--color-bg-hover)]"
+                      ? "bg-[var(--ui-list-selected)] text-[var(--ui-list-selected-fg)]"
+                      : "text-[var(--ui-fg)] hover:bg-[var(--ui-list-hover)]"
                   }`}
                   onClick={() => {
                     setActiveWorkspace(ws.id);
@@ -169,7 +169,7 @@ export function Sidebar() {
                       e.stopPropagation();
                       handleDelete(ws.id);
                     }}
-                    className="opacity-0 group-hover:opacity-100 text-[var(--color-text-muted)] hover:text-red-400"
+                    className="opacity-0 group-hover:opacity-100 text-[var(--ui-fg-muted)] hover:text-red-400"
                     title="Delete workspace"
                   >
                     <Trash2 size={12} />
@@ -179,7 +179,7 @@ export function Sidebar() {
             </div>
 
             {creating ? (
-              <div className="border-t border-[var(--color-border)] p-3">
+              <div className="border-t border-[var(--ui-border)] p-3">
                 <input
                   ref={inputRef}
                   type="text"
@@ -190,18 +190,18 @@ export function Sidebar() {
                     if (e.key === "Enter") handleCreate();
                     if (e.key === "Escape") setCreating(false);
                   }}
-                  className="mb-2 w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-2 py-1 text-sm text-[var(--color-text)] outline-none focus:border-[var(--color-accent)]"
+                  className="mb-2 w-full rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] px-2 py-1 text-sm text-[var(--ui-fg)] outline-none focus:border-[var(--ui-accent)]"
                 />
                 <button
                   onClick={async () => {
                     const selected = await pickFolder("Choose project folder");
                     if (selected) setNewPath(selected);
                   }}
-                  className="mb-2 flex w-full items-center gap-1.5 rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-2 py-1 text-sm text-[var(--color-text-muted)] transition-colors hover:border-[var(--color-accent)] hover:text-[var(--color-text)]"
+                  className="mb-2 flex w-full items-center gap-1.5 rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] px-2 py-1 text-sm text-[var(--ui-fg-muted)] transition-colors hover:border-[var(--ui-accent)] hover:text-[var(--ui-fg)]"
                 >
                   <FolderOpen size={12} />
                   {newPath ? (
-                    <span className="truncate text-[var(--color-text)]">{newPath.split("/").pop()}</span>
+                    <span className="truncate text-[var(--ui-fg)]">{newPath.split("/").pop()}</span>
                   ) : (
                     <span>Choose folder (optional)</span>
                   )}
@@ -209,13 +209,13 @@ export function Sidebar() {
                 <div className="flex gap-2">
                   <button
                     onClick={handleCreate}
-                    className="flex-1 rounded bg-[var(--color-accent)] px-2 py-1 text-xs font-medium text-white hover:opacity-90"
+                    className="flex-1 rounded bg-[var(--ui-accent)] px-2 py-1 text-xs font-medium text-white hover:opacity-90"
                   >
                     Create
                   </button>
                   <button
                     onClick={() => setCreating(false)}
-                    className="flex-1 rounded border border-[var(--color-border)] px-2 py-1 text-xs text-[var(--color-text-muted)] hover:bg-[var(--color-bg-hover)]"
+                    className="flex-1 rounded border border-[var(--ui-border)] px-2 py-1 text-xs text-[var(--ui-fg-muted)] hover:bg-[var(--ui-bg-hover)]"
                   >
                     Cancel
                   </button>
@@ -224,7 +224,7 @@ export function Sidebar() {
             ) : (
               <button
                 onClick={() => setCreating(true)}
-                className="flex w-full items-center gap-2 border-t border-[var(--color-border)] px-3 py-2 text-sm text-[var(--color-text-muted)] hover:bg-[var(--color-bg-hover)] hover:text-[var(--color-text)]"
+                className="flex w-full items-center gap-2 border-t border-[var(--ui-border)] px-3 py-2 text-sm text-[var(--ui-fg-muted)] hover:bg-[var(--ui-bg-hover)] hover:text-[var(--ui-fg)]"
               >
                 <Plus size={14} />
                 New Workspace
@@ -243,8 +243,8 @@ export function Sidebar() {
             className={({ isActive }) =>
               `flex h-10 w-10 items-center justify-center rounded-lg transition-colors ${
                 isActive
-                  ? "bg-[var(--color-bg-hover)] text-[var(--color-accent)]"
-                  : "text-[var(--color-text-muted)] hover:bg-[var(--color-bg-hover)] hover:text-[var(--color-text-secondary)]"
+                  ? "bg-[var(--ui-list-selected)] text-[var(--ui-list-selected-fg)]"
+                  : "text-[var(--ui-fg-muted)] hover:bg-[var(--ui-list-hover)] hover:text-[var(--ui-fg-secondary)]"
               }`
             }
             title={label}

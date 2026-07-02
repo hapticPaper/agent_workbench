@@ -99,38 +99,37 @@ function stripHtmlWrapperTags(source: string): string {
  *              line2"
  * which is invalid JS (bare newlines in double-quoted strings). We replace
  * the newlines with `\n` escape sequences so acorn can parse them.
+ *
+ * Only operates on self-closing tags (`<Tag ... />`) because paired tags
+ * contain free-form markdown children where apostrophes and quotes are
+ * regular punctuation, not string delimiters.
  */
 function fixMultilineStringsInJsx(source: string): string {
-  // Match double-quoted strings that span multiple lines within JSX blocks.
-  // We look for a quote that opens on one line and doesn't close until a later line.
+  // Only match self-closing tags whose body contains no further `<`,
+  // so we don't accidentally span across intervening paired-tag content.
   return source.replace(
-    /(<[A-Z][A-Za-z]*[\s\S]*?(?:\/>|<\/[A-Z][A-Za-z]*>))/g,
+    /(<[A-Z][A-Za-z]*(?:[^<])*?\/>)/g,
     (jsxBlock) => {
-      // Within JSX, find strings that contain raw newlines
-      // Use a state machine approach since regex alone can't handle nested quotes
       const chars = [...jsxBlock];
       const result: string[] = [];
-      let inString: string | null = null; // the quote char, or null
+      let inString: string | null = null;
 
       for (let i = 0; i < chars.length; i++) {
         const ch = chars[i];
 
         if (inString) {
           if (ch === "\\") {
-            // Escaped character — keep both
             result.push(ch);
             i++;
             if (i < chars.length) result.push(chars[i]);
             continue;
           }
           if (ch === inString) {
-            // End of string
             inString = null;
             result.push(ch);
             continue;
           }
           if (ch === "\n") {
-            // Bare newline inside string — escape it
             result.push("\\n");
             continue;
           }
@@ -153,10 +152,10 @@ function fixMultilineStringsInJsx(source: string): string {
  * so markdown prose is untouched.
  */
 function escapeAmpersandsInJsx(source: string): string {
-  // Process only within JSX segments identified by the segment splitter logic:
-  // lines starting with <UpperCase through the closing /> or </Tag>
+  // Only match self-closing tags whose body contains no further `<`,
+  // so we don't accidentally span across intervening paired-tag content.
   return source.replace(
-    /(<[A-Z][A-Za-z]*[\s\S]*?(?:\/>|<\/[A-Z][A-Za-z]*>))/g,
+    /(<[A-Z][A-Za-z]*(?:[^<])*?\/>)/g,
     (jsxBlock) => {
       // Within the JSX block, fix & inside quoted strings
       return jsxBlock.replace(
@@ -479,13 +478,50 @@ async function evaluateMdx(source: string): Promise<React.ComponentType> {
     development: false,
   });
   const Raw = result.default as React.ComponentType<any>;
-  return () => Raw({ components: allComponents });
+  return () => React.createElement(Raw, { components: allComponents });
+}
+
+/**
+ * MDX requires blank lines between a paired JSX tag and its markdown
+ * children — otherwise the content is parsed as a paragraph and the
+ * closing tag errors with "Expected closing tag after end of paragraph".
+ * This pads:
+ *     <Tag>
+ *     **bold content**
+ *     </Tag>
+ * into:
+ *     <Tag>
+ *
+ *     **bold content**
+ *
+ *     </Tag>
+ */
+function padPairedJsxChildren(jsx: string): string {
+  const lines = jsx.split("\n");
+  if (lines.length < 3) return jsx;
+
+  const first = lines[0].trim();
+  const last = lines[lines.length - 1].trim();
+  const openMatch = first.match(/^<([A-Z][A-Za-z]*)(?:\s|>)/);
+  const closeMatch = last.match(/^<\/([A-Z][A-Za-z]*)>\s*$/);
+  if (!openMatch || !closeMatch || openMatch[1] !== closeMatch[1]) return jsx;
+  if (!first.endsWith(">") || first.endsWith("/>")) return jsx;
+
+  const inner = lines.slice(1, -1);
+  const alreadyPadded = inner.length > 0 && inner[0].trim() === "" && inner[inner.length - 1].trim() === "";
+  if (alreadyPadded) return jsx;
+
+  return [lines[0], "", ...inner, "", lines[lines.length - 1]].join("\n");
 }
 
 /** Compile a single JSX segment into a React component. */
 async function compileJsxSegment(jsx: string): Promise<React.ComponentType> {
-  // JSX blocks are valid MDX on their own — evaluate directly
-  return evaluateMdx(jsx);
+  try {
+    return await evaluateMdx(jsx);
+  } catch {
+    // Retry with blank lines around children (MDX needs them for markdown)
+    return evaluateMdx(padPairedJsxChildren(jsx));
+  }
 }
 
 /**
@@ -595,4 +631,5 @@ export const _internal = {
   escapeAmpersandsInJsx,
   fixBadgeSyntax,
   hoistNestedEdges,
+  padPairedJsxChildren,
 };

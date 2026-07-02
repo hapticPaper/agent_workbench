@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { devtools } from "zustand/middleware";
+import { devtools, persist } from "zustand/middleware";
 import type { WorkspaceSlice } from "./slices/workspaceSlice";
 import type { AuthoringSlice } from "./slices/authoringSlice";
 import type { ExecutionSlice } from "./slices/executionSlice";
@@ -19,13 +19,24 @@ export type AppStore = WorkspaceSlice &
 
 export const useAppStore = create<AppStore>()(
   devtools(
-    (...args) => ({
-      ...createWorkspaceSlice(...args),
-      ...createAuthoringSlice(...args),
-      ...createExecutionSlice(...args),
-      ...createComparisonSlice(...args),
-      ...createSettingsSlice(...args),
-    }),
+    persist(
+      (...args) => ({
+        ...createWorkspaceSlice(...args),
+        ...createAuthoringSlice(...args),
+        ...createExecutionSlice(...args),
+        ...createComparisonSlice(...args),
+        ...createSettingsSlice(...args),
+      }),
+      {
+        name: "agent-workbench-prefs",
+        // Persist only durable user preferences. Workspaces, runs,
+        // adapters, etc. are loaded from the sidecar/disk on boot.
+        partialize: (state) => ({
+          preferences: state.preferences,
+          guardianConfig: state.guardianConfig,
+        }),
+      },
+    ),
     { name: "AgentWorkbench" },
   ),
 );

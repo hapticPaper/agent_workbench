@@ -8,19 +8,19 @@ export function StatusBar({
   activeWorkspace,
 }: StatusBarProps) {
   return (
-    <footer className="flex h-6 items-center gap-4 border-t border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-3 text-xs text-[var(--color-text-muted)]">
+    <footer className="flex h-6 items-center gap-4 border-t border-[var(--ui-border)] bg-[var(--ui-bg-elev)] px-3 text-xs text-[var(--ui-fg-muted)]">
       <span className="flex items-center gap-1.5">
         <span
           className={`inline-block h-1.5 w-1.5 rounded-full ${
             sidecarConnected
-              ? "bg-[var(--color-success)]"
-              : "bg-[var(--color-error)]"
+              ? "bg-[var(--ui-success)]"
+              : "bg-[var(--ui-error)]"
           }`}
         />
         {sidecarConnected ? "Connected" : "Disconnected"}
       </span>
       {activeWorkspace && (
-        <span className="text-[var(--color-text-secondary)]">
+        <span className="text-[var(--ui-fg-secondary)]">
           {activeWorkspace}
         </span>
       )}

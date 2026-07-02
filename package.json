@@ -8,8 +8,8 @@
   ],
   "scripts": {
     "dev": "vite",
-    "build": "bun build sidecar/index.ts --outfile=sidecar/dist/sidecar.js --target=bun && tsc -b && vite build",
-    "build:sidecar": "bun build sidecar/index.ts --outfile=sidecar/dist/sidecar.js --target=bun",
+    "build": "bun build --compile sidecar/index.ts --outfile=sidecar/dist/sidecar && tsc -b && vite build",
+    "build:sidecar": "bun build --compile sidecar/index.ts --outfile=sidecar/dist/sidecar",
     "lint": "eslint .",
     "preview": "vite preview",
     "validate": "bun scripts/validate-mdx-pipeline.ts"
@@ -40,6 +40,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
+    "@tauri-apps/cli": "^2.10.1",
     "@types/dompurify": "^3.0.5",
     "@types/node": "^24.10.1",
     "@types/react": "^19.2.7",

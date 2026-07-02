@@ -1,21 +1,140 @@
 @import "tailwindcss";
 
+/* ─────────────────────────────────────────────────────────────────────
+ * Two independent token namespaces:
+ *
+ *   --ui-*       Application chrome (sidebar, status bar, panels, tabs,
+ *                buttons). Driven by an active VSCode theme via
+ *                ThemeProvider — values below are the fallback used until
+ *                a theme is applied.
+ *
+ *   --content-*  Rendered content (.mdx-prose) — meant to read like a
+ *                webpage independent of the chrome theme. Light is the
+ *                default; the .content-dark modifier flips it.
+ *
+ * Code-block colors inside content come from Shiki, which is fed the
+ * same active VSCode theme as the chrome — the only loose connection
+ * between the two namespaces.
+ * ───────────────────────────────────────────────────────────────────── */
+
 @theme {
-  /* Dark-first palette */
-  --color-bg-primary: #0f0f1a;
-  --color-bg-secondary: #161625;
-  --color-bg-tertiary: #1e1e32;
-  --color-bg-hover: #252540;
-  --color-border: #2a2a45;
-  --color-border-hover: #3a3a5a;
-  --color-text-primary: #e8e8f0;
-  --color-text-secondary: #9090a8;
-  --color-text-muted: #606078;
-  --color-accent: #6366f1;
-  --color-accent-hover: #818cf8;
-  --color-success: #22c55e;
-  --color-warning: #f59e0b;
-  --color-error: #ef4444;
+  /* UI fallback (used before ThemeProvider mounts). Matches the prior
+   * dark-first palette so the unthemed boot looks the same as before. */
+  --color-ui-bg: #0f0f1a;
+  --color-ui-bg-elev: #161625;
+  --color-ui-bg-elev2: #1e1e32;
+  --color-ui-bg-hover: #252540;
+  --color-ui-border: #2a2a45;
+  --color-ui-border-hover: #3a3a5a;
+  --color-ui-fg: #e8e8f0;
+  --color-ui-fg-secondary: #9090a8;
+  --color-ui-fg-muted: #606078;
+  --color-ui-accent: #6366f1;
+  --color-ui-accent-hover: #818cf8;
+  --color-ui-success: #22c55e;
+  --color-ui-warning: #f59e0b;
+  --color-ui-error: #ef4444;
+}
+
+/* The :root values below are what code reads via var(--ui-bg) etc.
+ * They start equal to the @theme fallback and get overwritten by
+ * ThemeProvider when a VSCode theme is loaded. */
+:root {
+  --ui-bg: #0f0f1a;
+  --ui-bg-elev: #161625;
+  --ui-bg-elev2: #1e1e32;
+  --ui-bg-hover: #252540;
+  --ui-border: #2a2a45;
+  --ui-border-hover: #3a3a5a;
+  --ui-fg: #e8e8f0;
+  --ui-fg-secondary: #9090a8;
+  --ui-fg-muted: #606078;
+  --ui-accent: #6366f1;
+  --ui-accent-hover: #818cf8;
+  --ui-success: #22c55e;
+  --ui-warning: #f59e0b;
+  --ui-error: #ef4444;
+  /* List interaction overlays — for sidebar-style row lists.
+   * Themes define these specifically (list.hoverBackground,
+   * list.activeSelectionBackground) and may keep alpha intentionally. */
+  --ui-list-hover: rgba(255, 255, 255, 0.06);
+  --ui-list-selected: #2a2a45;
+  --ui-list-selected-fg: #e8e8f0;
+
+  /* Content tokens — light by default ("webpage-like"). All content
+   * components (.mdx-prose plus the MDX widgets — MetricCard, DataTable,
+   * Callout, AgentChart, etc.) read ONLY these tokens. They never read
+   * --ui-* so the rendered document stays decoupled from chrome theme. */
+  --content-bg: #ffffff;
+  --content-fg: #1f2328;
+  --content-fg-secondary: #4a5159;
+  --content-fg-muted: #6e7781;
+  --content-rule: #d0d7de;
+  --content-link: #0969da;
+  --content-link-hover: #0860c8;
+  --content-accent: #0969da;
+  --content-blockquote-bar: #d0d7de;
+  --content-blockquote-bg: #f6f8fa;
+  --content-blockquote-fg: #57606a;
+  --content-code-inline-bg: #f4f4f6;
+  --content-code-inline-fg: #1f2328;
+  --content-code-block-bg: #f6f8fa;
+  --content-code-block-border: #d0d7de;
+  --content-table-border: #d0d7de;
+  --content-table-header-bg: #f6f8fa;
+  /* Elevation: cards, callouts, table headers, chart frames. */
+  --content-surface: #f6f8fa;
+  --content-surface-hover: #eef0f2;
+  --content-surface-border: #d0d7de;
+  /* Status colors used by Callout, trend arrows, etc. */
+  --content-success: #1a7f37;
+  --content-warning: #9a6700;
+  --content-error: #cf222e;
+  /* Chart palette — used by AgentChart. Bright + accessible at light bg. */
+  --content-chart-1: #0969da;
+  --content-chart-2: #1a7f37;
+  --content-chart-3: #9a6700;
+  --content-chart-4: #cf222e;
+  --content-chart-5: #0891b2;
+  --content-chart-6: #db2777;
+  --content-chart-7: #7c3aed;
+  --content-chart-8: #0f766e;
+}
+
+/* Dark content variant — applied via the .content-dark class on the
+ * MDX container. Independent of the UI theme. */
+.content-dark {
+  --content-bg: #0d1117;
+  --content-fg: #e6edf3;
+  --content-fg-secondary: #c9d1d9;
+  --content-fg-muted: #8b949e;
+  --content-rule: #30363d;
+  --content-link: #58a6ff;
+  --content-link-hover: #79b8ff;
+  --content-accent: #58a6ff;
+  --content-blockquote-bar: #30363d;
+  --content-blockquote-bg: #161b22;
+  --content-blockquote-fg: #8b949e;
+  --content-code-inline-bg: #161b22;
+  --content-code-inline-fg: #e6edf3;
+  --content-code-block-bg: #0d1117;
+  --content-code-block-border: #30363d;
+  --content-table-border: #30363d;
+  --content-table-header-bg: #161b22;
+  --content-surface: #161b22;
+  --content-surface-hover: #1f242c;
+  --content-surface-border: #30363d;
+  --content-success: #3fb950;
+  --content-warning: #d29922;
+  --content-error: #f85149;
+  --content-chart-1: #58a6ff;
+  --content-chart-2: #3fb950;
+  --content-chart-3: #d29922;
+  --content-chart-4: #f85149;
+  --content-chart-5: #39c5cf;
+  --content-chart-6: #f778ba;
+  --content-chart-7: #a371f7;
+  --content-chart-8: #2dd4bf;
 }
 
 html,
@@ -30,8 +149,193 @@ body,
 
 body {
   font-family: system-ui, -apple-system, sans-serif;
-  background-color: var(--color-bg-primary);
-  color: var(--color-text-primary);
+  background-color: var(--ui-bg);
+  color: var(--ui-fg);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+
+/* ── MDX prose ─────────────────────────────────────────────────────────
+ * Scoped typography for rendered agent output. Reads only --content-*
+ * tokens — never --ui-* — so it stays decoupled from the UI theme.
+ * Background is filled by the parent container (.mdx-frame) so the
+ * "document on a desk" framing is the responsibility of the chrome. */
+.mdx-prose {
+  color: var(--content-fg);
+  line-height: 1.65;
+  font-size: 0.9rem;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue",
+    Helvetica, Arial, sans-serif;
+}
+
+.mdx-prose h1,
+.mdx-prose h2,
+.mdx-prose h3,
+.mdx-prose h4,
+.mdx-prose h5,
+.mdx-prose h6 {
+  color: var(--content-fg);
+  font-weight: 600;
+  line-height: 1.25;
+  margin-top: 1.5em;
+  margin-bottom: 0.6em;
+}
+.mdx-prose > :first-child {
+  margin-top: 0;
+}
+.mdx-prose h1 {
+  font-size: 1.85rem;
+  letter-spacing: -0.01em;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--content-rule);
+}
+.mdx-prose h2 {
+  font-size: 1.4rem;
+  letter-spacing: -0.005em;
+  padding-bottom: 0.25em;
+  border-bottom: 1px solid var(--content-rule);
+}
+.mdx-prose h3 {
+  font-size: 1.15rem;
+}
+.mdx-prose h4 {
+  font-size: 1rem;
+}
+.mdx-prose h5,
+.mdx-prose h6 {
+  font-size: 0.9rem;
+  color: var(--content-fg-secondary);
+}
+
+.mdx-prose p {
+  margin: 0.85em 0;
+}
+
+.mdx-prose a {
+  color: var(--content-link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.mdx-prose a:hover {
+  color: var(--content-link-hover);
+}
+
+.mdx-prose strong {
+  color: var(--content-fg);
+  font-weight: 600;
+}
+.mdx-prose em {
+  font-style: italic;
+}
+.mdx-prose del {
+  text-decoration: line-through;
+  opacity: 0.7;
+}
+
+.mdx-prose ul,
+.mdx-prose ol {
+  margin: 0.85em 0;
+  padding-left: 1.5em;
+}
+.mdx-prose ul {
+  list-style: disc;
+}
+.mdx-prose ol {
+  list-style: decimal;
+}
+.mdx-prose li {
+  margin: 0.3em 0;
+}
+.mdx-prose li > p {
+  margin: 0.25em 0;
+}
+.mdx-prose li::marker {
+  color: var(--content-fg-muted);
+}
+
+.mdx-prose blockquote {
+  margin: 1em 0;
+  padding: 0.5em 1em;
+  border-left: 3px solid var(--content-blockquote-bar);
+  color: var(--content-blockquote-fg);
+  background: var(--content-blockquote-bg);
+  border-radius: 0 4px 4px 0;
+}
+.mdx-prose blockquote > :first-child { margin-top: 0; }
+.mdx-prose blockquote > :last-child { margin-bottom: 0; }
+
+.mdx-prose hr {
+  margin: 1.75em 0;
+  border: 0;
+  border-top: 1px solid var(--content-rule);
+}
+
+/* Inline code — uses content tokens. */
+.mdx-prose :not(pre) > code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85em;
+  padding: 0.15em 0.35em;
+  border-radius: 4px;
+  background: var(--content-code-inline-bg);
+  color: var(--content-code-inline-fg);
+  border: 1px solid var(--content-rule);
+}
+
+/* Block code — Shiki injects its own <pre><code> with inline style.
+ * We add chrome (border, padding) but DO NOT set background or text
+ * color, so Shiki's VSCode-theme syntax colors come through. */
+.mdx-prose pre {
+  margin: 1em 0;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid var(--content-code-block-border);
+  overflow: hidden;
+  font-size: 0.82rem;
+  line-height: 1.55;
+}
+.mdx-prose pre > code,
+.mdx-prose pre.shiki {
+  display: block;
+  padding: 0.85em 1em;
+  overflow-x: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+/* Shiki's wrapper sets its own background; nothing to do here. */
+.mdx-prose pre.shiki { padding: 0; }
+.mdx-prose pre.shiki code {
+  display: block;
+  padding: 0.85em 1em;
+  overflow-x: auto;
+  background: transparent;
+  border: 0;
+  font-size: inherit;
+}
+
+/* Pre/code fallback when Shiki has not (yet) processed it. */
+.mdx-prose pre:not(.shiki) {
+  background: var(--content-code-block-bg);
+  color: var(--content-code-inline-fg);
+}
+
+.mdx-prose table {
+  width: 100%;
+  margin: 1em 0;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+.mdx-prose th,
+.mdx-prose td {
+  padding: 0.5em 0.75em;
+  border: 1px solid var(--content-table-border);
+  text-align: left;
+}
+.mdx-prose th {
+  background: var(--content-table-header-bg);
+  font-weight: 600;
+}
+
+.mdx-prose img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
 }

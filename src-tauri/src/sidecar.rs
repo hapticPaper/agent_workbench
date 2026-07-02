@@ -33,28 +33,34 @@ impl SidecarManager {
         project_dir: &std::path::Path,
         app_handle: AppHandle,
     ) -> Result<(), String> {
-        // In dev mode: run from source via `bun run sidecar/index.ts`
-        // In release mode: run the bundled sidecar.js from the resource directory
-        let (script, working_dir) = if cfg!(debug_assertions) {
-            ("sidecar/index.ts".to_string(), project_dir.to_path_buf())
+        // In dev: `bun run sidecar/index.ts` from the repo root.
+        // In release: spawn the bundled standalone binary (built via
+        // `bun build --compile`), which contains its own runtime — so the
+        // app has no dependency on bun being installed on the user's box.
+        let mut command = if cfg!(debug_assertions) {
+            let bun_path = find_bun().unwrap_or_else(|| "bun".to_string());
+            log::info!(
+                "[sidecar] Spawning: {} run sidecar/index.ts (cwd: {:?})",
+                bun_path,
+                project_dir
+            );
+            let mut c = Command::new(&bun_path);
+            c.args(["run", "sidecar/index.ts"]);
+            c.current_dir(project_dir);
+            c
         } else {
-            let script_path = project_dir.join("sidecar").join("sidecar.js");
-            (
-                script_path.to_string_lossy().to_string(),
-                project_dir.to_path_buf(),
-            )
+            let bin_path = project_dir.join("sidecar").join("sidecar");
+            log::info!(
+                "[sidecar] Spawning bundled binary: {:?} (cwd: {:?})",
+                bin_path,
+                project_dir
+            );
+            let mut c = Command::new(&bin_path);
+            c.current_dir(project_dir);
+            c
         };
 
-        log::info!(
-            "[sidecar] Spawning: bun run {} (cwd: {:?}, release: {})",
-            script,
-            working_dir,
-            !cfg!(debug_assertions)
-        );
-
-        let mut child = Command::new("bun")
-            .args(["run", &script])
-            .current_dir(&working_dir)
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -250,4 +256,37 @@ impl Drop for SidecarManager {
     fn drop(&mut self) {
         self.stop();
     }
+}
+
+/// Locate the bun executable. GUI launches on macOS don't inherit the
+/// shell's PATH, so we probe well-known install paths before giving up.
+fn find_bun() -> Option<String> {
+    if let Ok(p) = std::env::var("BUN_PATH") {
+        if std::path::Path::new(&p).exists() {
+            return Some(p);
+        }
+    }
+
+    // ~/.bun/bin/bun (the official installer's default)
+    if let Some(home) = std::env::var_os("HOME") {
+        let user_bun = std::path::Path::new(&home)
+            .join(".bun")
+            .join("bin")
+            .join("bun");
+        if user_bun.exists() {
+            return Some(user_bun.to_string_lossy().into_owned());
+        }
+    }
+
+    let candidates = [
+        "/opt/homebrew/bin/bun", // Apple Silicon homebrew
+        "/usr/local/bin/bun",    // Intel homebrew, manual install
+        "/usr/bin/bun",
+    ];
+    for c in candidates {
+        if std::path::Path::new(c).exists() {
+            return Some(c.to_string());
+        }
+    }
+    None
 }

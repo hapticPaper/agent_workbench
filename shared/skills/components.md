@@ -223,13 +223,66 @@ Wide tree (auto spacing handles fan-out):
 
 ---
 
+## Image
+
+Display an image from a base64 data URI, an external URL, or a local filesystem path. The component auto-detects which kind of source `src` is.
+
+Props:
+- src: string (required) — `data:...` (base64), `http(s)://...` (external URL), or absolute filesystem path (local file)
+- alt: string (optional) — accessible description
+- caption: string (optional) — caption rendered below the image
+- width: number | string (default: **540**) — omit for typical photos/screenshots; override for icons (e.g. `width={64}`) or hero images (e.g. `width={800}`). Use percentages like `"100%"` to fill the container.
+- height: number | string (optional) — when set without a width, the image preserves aspect ratio against the explicit height.
+- fit: "cover" | "contain" | "fill" | "none" | "scale-down" (default: "contain")
+- align: "left" | "center" | "right" (default: "center")
+- rounded: boolean (default: true)
+
+Default size (no width — renders at 540 px):
+```
+<Image
+  src="/haptic-loading-sm.png"
+  alt="Haptic loading splash"
+  caption="Static asset bundled from public/"
+/>
+```
+
+Override the default for an icon or thumbnail:
+```
+<Image
+  src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%236366f1'/%3E%3C/svg%3E"
+  alt="Inline circle"
+  width={64}
+/>
+```
+
+External URL:
+```
+<Image
+  src="https://example.com/photo.jpg"
+  alt="A scenic photo"
+/>
+```
+
+Local filesystem path (Tauri auto-routes via the asset protocol):
+```
+<Image src="/Users/me/screenshots/run.png" alt="Run output" />
+```
+
+Use a real source. Never invent URLs or paths — if you don't have a real image, omit the component.
+
+---
+
 ## Callout
 
-Styled alert/info boxes with four types.
+Styled alert/info boxes with four types. Two variants:
+- **block** (default): full-width panel.
+- **tooltip**: inline icon trigger with a hover/focus popover. Good for jargon, asides, and optional context that shouldn't interrupt the flow.
 
 Props:
 - type: "info" | "warning" | "error" | "success" (default: "info")
+- variant: "block" | "tooltip" (default: "block")
 - title: string (optional)
+- label: string (optional, tooltip variant only — the inline trigger text)
 - children: content inside the tags
 
 ```
@@ -240,7 +293,64 @@ Props:
 <Callout type="warning">
   Token usage approaching limit.
 </Callout>
+
+The model uses <Callout type="info" variant="tooltip" label="RLHF">Reinforcement Learning from Human Feedback — humans rate outputs to guide model behavior.</Callout> during training.
 ```
+
+---
+
+## Card
+
+Generic bordered container with optional title and description. Pair with `Grid` to lay out side-by-side panels.
+
+Props:
+- title: string (optional) — heading
+- description: string (optional) — subtitle below the title
+- children: card body
+
+```
+<Card title="Run Summary" description="Last 24 hours">
+  All 7 runs completed successfully. Median latency: 2.1s.
+</Card>
+```
+
+---
+
+## Grid and GridItem
+
+Simple 12-column layout for partial-width and side-by-side content. A simplistic version of the Material UI Grid convention — single viewport, no responsive breakpoints. `GridItem` declares how many columns it occupies via `span`.
+
+Grid props:
+- gap: 2 | 3 | 4 | 6 | 8 (default: 4) — spacing between items, in Tailwind units
+
+GridItem props:
+- span: 1..12 (default: 12) — number of columns the item occupies
+
+Side-by-side (two halves):
+```
+<Grid>
+  <GridItem span={6}>
+    <Card title="Latency">Median: 1.8s</Card>
+  </GridItem>
+  <GridItem span={6}>
+    <Card title="Cost">Total: $0.34</Card>
+  </GridItem>
+</Grid>
+```
+
+Asymmetric (sidebar + main):
+```
+<Grid gap={6}>
+  <GridItem span={4}>
+    <Card title="Filters">Model, status, range.</Card>
+  </GridItem>
+  <GridItem span={8}>
+    <Card title="Results">Primary content.</Card>
+  </GridItem>
+</Grid>
+```
+
+Three equal columns: use three `span={4}` items. Spans across a single row should sum to 12.
 
 ---
 

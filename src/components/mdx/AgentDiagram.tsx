@@ -286,7 +286,7 @@ function DiagramCanvas({
   if (!engine) {
     return (
       <div className="flex items-center justify-center h-full">
-        <p className="text-xs text-[var(--color-text-muted)]">Loading diagram...</p>
+        <p className="text-xs text-[var(--content-fg-muted)]">Loading diagram...</p>
       </div>
     );
   }
@@ -385,26 +385,34 @@ export function AgentDiagram({
   spacing = "auto",
   height,
 }: AgentDiagramProps) {
-  // Extract edges agents may have nested inside node objects
-  const hoistedEdges: DiagramEdge[] = [];
-  const simpleNodes = (inputNodes ?? []).map(({ edges: nodeEdges, attributes, ...rest }) => {
-    if (nodeEdges) hoistedEdges.push(...nodeEdges);
-    // Coerce attribute values to strings (agents sometimes pass booleans/numbers)
-    const safeAttrs = attributes
-      ? Object.fromEntries(Object.entries(attributes).map(([k, v]) => [k, String(v)]))
-      : undefined;
-    return { ...rest, attributes: safeAttrs };
+  // Stable content signature — MDX re-renders pass new array literals each time
+  // even when content is unchanged. Memoizing against a content hash keeps the
+  // diagram engine stable so user drag/pan/zoom isn't reset on every parent render.
+  const contentKey = JSON.stringify({
+    nodes: inputNodes ?? [],
+    edges: inputEdges ?? [],
   });
-  const simpleEdges = [...(inputEdges ?? []), ...hoistedEdges];
 
-  const { layoutMap, fieldPorts } = useMemo(() => {
-    const nodeIds = simpleNodes.map((n) => n.id);
-    const layout = computeLayout(nodeIds, simpleEdges);
+  const { simpleNodes, simpleEdges, layoutMap, fieldPorts } = useMemo(() => {
+    const hoistedEdges: DiagramEdge[] = [];
+    const sNodes = (inputNodes ?? []).map(({ edges: nodeEdges, attributes, ...rest }) => {
+      if (nodeEdges) hoistedEdges.push(...nodeEdges);
+      // Coerce attribute values to strings (agents sometimes pass booleans/numbers)
+      const safeAttrs = attributes
+        ? Object.fromEntries(Object.entries(attributes).map(([k, v]) => [k, String(v)]))
+        : undefined;
+      return { ...rest, attributes: safeAttrs };
+    });
+    const sEdges = [...(inputEdges ?? []), ...hoistedEdges];
+    const layout = computeLayout(sNodes.map((n) => n.id), sEdges);
     return {
+      simpleNodes: sNodes,
+      simpleEdges: sEdges,
       layoutMap: new Map(layout.map((l) => [l.id, l])),
-      fieldPorts: computeFieldPorts(simpleEdges),
+      fieldPorts: computeFieldPorts(sEdges),
     };
-  }, [simpleNodes, simpleEdges]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [contentKey]);
 
   // Always auto-detect direction from graph shape. Agents frequently
   // specify direction="TB" for pipelines because they copy from examples —
@@ -441,8 +449,8 @@ export function AgentDiagram({
 
   if (simpleNodes.length === 0) {
     return (
-      <div className="flex items-center justify-center rounded border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-6">
-        <p className="text-xs text-[var(--color-text-muted)]">
+      <div className="flex items-center justify-center rounded border border-[var(--content-surface-border)] bg-[var(--content-surface)] p-6">
+        <p className="text-xs text-[var(--content-fg-muted)]">
           No diagram data provided
         </p>
       </div>
@@ -450,15 +458,15 @@ export function AgentDiagram({
   }
 
   return (
-    <div className="my-3 overflow-hidden rounded-lg border border-[var(--color-border)]">
+    <div className="my-3 overflow-hidden rounded-lg border border-[var(--content-surface-border)]">
       {title && (
-        <div className="border-b border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-4 py-2">
-          <h4 className="text-sm font-medium text-[var(--color-text-primary)]">
+        <div className="border-b border-[var(--content-surface-border)] bg-[var(--content-surface)] px-4 py-2">
+          <h4 className="text-sm font-medium text-[var(--content-fg)]">
             {title}
           </h4>
         </div>
       )}
-      <div style={{ height: effectiveHeight }} className="bg-[var(--color-bg-primary)]">
+      <div style={{ height: effectiveHeight }} className="bg-[var(--content-bg)]">
         <DiagramCanvas
           nodes={simpleNodes}
           edges={simpleEdges}

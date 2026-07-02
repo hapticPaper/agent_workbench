@@ -10,9 +10,18 @@ export interface GuardianConfig {
   systemPrompt: string;
 }
 
+export type ThemeMode = "light" | "dark" | "system";
+
 export interface UserPreferences {
-  theme: "dark" | "light";
+  /** ID of the active VSCode theme bundle (e.g. "atom-one", "slack"). */
+  uiThemeId: string;
+  /** Variant the user wants from that bundle. */
+  uiThemeMode: ThemeMode;
+  /** Mode for rendered content (.mdx-prose). Independent of the UI. */
+  contentMode: ThemeMode;
   defaultIsolationLevel: "process" | "container" | "auto";
+  /** UI scale factor. 1.0 = 100%. Applied via CSS zoom on the root. */
+  uiZoom: number;
 }
 
 export interface SettingsSlice {
@@ -58,8 +67,11 @@ export const createSettingsSlice: StateCreator<
   providers: [],
   secrets: [],
   preferences: {
-    theme: "dark",
+    uiThemeId: "atom-one",
+    uiThemeMode: "system",
+    contentMode: "light",
     defaultIsolationLevel: "auto",
+    uiZoom: 1.0,
   },
   guardianConfig: {
     enabled: true,

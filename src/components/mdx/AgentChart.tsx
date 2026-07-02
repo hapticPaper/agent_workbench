@@ -26,17 +26,33 @@ import {
   Tooltip,
   Legend,
 } from "recharts";
+import { useTheme } from "../../lib/theme/themeContext";
 
-const PALETTE = [
-  "#6366f1", // indigo (accent)
-  "#22c55e", // green
-  "#f59e0b", // amber
-  "#ef4444", // red
-  "#06b6d4", // cyan
-  "#ec4899", // pink
-  "#8b5cf6", // violet
-  "#14b8a6", // teal
-];
+/**
+ * Read --content-* CSS variables for the active content mode. Recharts
+ * sets SVG attributes (fill/stroke) directly, which don't resolve CSS
+ * vars — so we look up concrete hex values at render time.
+ */
+function readContentColors(): {
+  fg: string;
+  fgMuted: string;
+  surface: string;
+  rule: string;
+  palette: string[];
+} {
+  const cs = getComputedStyle(document.documentElement);
+  const get = (name: string) => cs.getPropertyValue(name).trim();
+  const palette = [1, 2, 3, 4, 5, 6, 7, 8]
+    .map((i) => get(`--content-chart-${i}`))
+    .filter(Boolean);
+  return {
+    fg: get("--content-fg") || "#1f2328",
+    fgMuted: get("--content-fg-muted") || "#6e7781",
+    surface: get("--content-surface") || "#f6f8fa",
+    rule: get("--content-rule") || "#d0d7de",
+    palette: palette.length > 0 ? palette : ["#0969da"],
+  };
+}
 
 interface AgentChartProps {
   /** Chart type */
@@ -71,6 +87,14 @@ export function AgentChart({
   title,
   height = 300,
 }: AgentChartProps) {
+  const { contentMode } = useTheme();
+  const colors = useMemo(
+    () => readContentColors(),
+    // Re-read whenever the content mode flips (.content-dark toggle on :root).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [contentMode],
+  );
+
   const resolvedSeries = useMemo(
     () => series ?? detectSeries(data ?? [], xKey),
     [series, data, xKey],
@@ -78,35 +102,37 @@ export function AgentChart({
 
   if (!data || data.length === 0) {
     return (
-      <div className="flex items-center justify-center rounded border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-6">
-        <p className="text-xs text-[var(--color-text-muted)]">
+      <div className="flex items-center justify-center rounded border border-[var(--content-surface-border)] bg-[var(--content-surface)] p-6">
+        <p className="text-xs text-[var(--content-fg-muted)]">
           No chart data provided
         </p>
       </div>
     );
   }
 
+  const palette = colors.palette;
   const commonAxisProps = {
-    tick: { fill: "#606078", fontSize: 11 },
-    axisLine: { stroke: "#2a2a45" },
-    tickLine: { stroke: "#2a2a45" },
+    tick: { fill: colors.fgMuted, fontSize: 11 },
+    axisLine: { stroke: colors.rule },
+    tickLine: { stroke: colors.rule },
   };
 
   const tooltipStyle = {
     contentStyle: {
-      background: "#161625",
-      border: "1px solid #2a2a45",
+      background: colors.surface,
+      border: `1px solid ${colors.rule}`,
       borderRadius: 6,
       fontSize: 12,
+      color: colors.fg,
     },
-    labelStyle: { color: "#e8e8f0" },
-    itemStyle: { color: "#9090a8" },
+    labelStyle: { color: colors.fg },
+    itemStyle: { color: colors.fgMuted },
   };
 
   return (
-    <div className="my-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-4">
+    <div className="my-3 rounded-lg border border-[var(--content-surface-border)] bg-[var(--content-surface)] p-4">
       {title && (
-        <h4 className="mb-3 text-sm font-medium text-[var(--color-text-primary)]">
+        <h4 className="mb-3 text-sm font-medium text-[var(--content-fg)]">
           {title}
         </h4>
       )}
@@ -121,56 +147,56 @@ export function AgentChart({
               cy="50%"
               outerRadius={height / 3}
               label={({ name, percent }) =>
-                `${name} ${(percent * 100).toFixed(0)}%`
+                `${name} ${((percent ?? 0) * 100).toFixed(0)}%`
               }
-              labelLine={{ stroke: "#606078" }}
+              labelLine={{ stroke: colors.fgMuted }}
             >
               {data.map((_, i) => (
-                <Cell key={i} fill={PALETTE[i % PALETTE.length]} />
+                <Cell key={i} fill={palette[i % palette.length]} />
               ))}
             </Pie>
             <Tooltip {...tooltipStyle} />
             <Legend
-              wrapperStyle={{ fontSize: 11, color: "#9090a8" }}
+              wrapperStyle={{ fontSize: 11, color: colors.fgMuted }}
             />
           </PieChart>
         ) : type === "line" ? (
           <LineChart data={data}>
-            <CartesianGrid stroke="#2a2a45" strokeDasharray="3 3" />
+            <CartesianGrid stroke={colors.rule} strokeDasharray="3 3" />
             <XAxis dataKey={xKey} {...commonAxisProps} />
             <YAxis {...commonAxisProps} />
             <Tooltip {...tooltipStyle} />
             {resolvedSeries.length > 1 && (
-              <Legend wrapperStyle={{ fontSize: 11, color: "#9090a8" }} />
+              <Legend wrapperStyle={{ fontSize: 11, color: colors.fgMuted }} />
             )}
             {resolvedSeries.map((key, i) => (
               <Line
                 key={key}
                 type="monotone"
                 dataKey={key}
-                stroke={PALETTE[i % PALETTE.length]}
+                stroke={palette[i % palette.length]}
                 strokeWidth={2}
-                dot={{ r: 3, fill: PALETTE[i % PALETTE.length] }}
+                dot={{ r: 3, fill: palette[i % palette.length] }}
                 activeDot={{ r: 5 }}
               />
             ))}
           </LineChart>
         ) : type === "area" ? (
           <AreaChart data={data}>
-            <CartesianGrid stroke="#2a2a45" strokeDasharray="3 3" />
+            <CartesianGrid stroke={colors.rule} strokeDasharray="3 3" />
             <XAxis dataKey={xKey} {...commonAxisProps} />
             <YAxis {...commonAxisProps} />
             <Tooltip {...tooltipStyle} />
             {resolvedSeries.length > 1 && (
-              <Legend wrapperStyle={{ fontSize: 11, color: "#9090a8" }} />
+              <Legend wrapperStyle={{ fontSize: 11, color: colors.fgMuted }} />
             )}
             {resolvedSeries.map((key, i) => (
               <Area
                 key={key}
                 type="monotone"
                 dataKey={key}
-                stroke={PALETTE[i % PALETTE.length]}
-                fill={PALETTE[i % PALETTE.length]}
+                stroke={palette[i % palette.length]}
+                fill={palette[i % palette.length]}
                 fillOpacity={0.15}
                 strokeWidth={2}
               />
@@ -178,18 +204,18 @@ export function AgentChart({
           </AreaChart>
         ) : (
           <BarChart data={data}>
-            <CartesianGrid stroke="#2a2a45" strokeDasharray="3 3" />
+            <CartesianGrid stroke={colors.rule} strokeDasharray="3 3" />
             <XAxis dataKey={xKey} {...commonAxisProps} />
             <YAxis {...commonAxisProps} />
             <Tooltip {...tooltipStyle} />
             {resolvedSeries.length > 1 && (
-              <Legend wrapperStyle={{ fontSize: 11, color: "#9090a8" }} />
+              <Legend wrapperStyle={{ fontSize: 11, color: colors.fgMuted }} />
             )}
             {resolvedSeries.map((key, i) => (
               <Bar
                 key={key}
                 dataKey={key}
-                fill={PALETTE[i % PALETTE.length]}
+                fill={palette[i % palette.length]}
                 radius={[4, 4, 0, 0]}
               />
             ))}

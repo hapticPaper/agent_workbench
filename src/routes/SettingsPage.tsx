@@ -26,8 +26,14 @@ import {
   Loader2,
   Server,
   Plug,
+  Sun,
+  Moon,
+  Monitor,
+  Palette,
 } from "lucide-react";
 import { pickFolder } from "../lib/dialogs";
+import { BUILTIN_THEMES } from "../lib/theme/registry";
+import type { ThemeMode } from "../stores/slices/settingsSlice";
 
 interface SandboxStatus {
   available_levels: string[];
@@ -473,12 +479,15 @@ export function SettingsPage() {
       <div className="max-w-2xl">
       <h2 className="mb-6 text-lg font-semibold">Settings</h2>
 
+      {/* Appearance */}
+      <AppearanceSection />
+
       {/* System Status */}
       <section className="mb-8">
-        <h3 className="mb-3 text-sm font-medium text-[var(--color-text-secondary)]">
+        <h3 className="mb-3 text-sm font-medium text-[var(--ui-fg-secondary)]">
           System Status
         </h3>
-        <div className="space-y-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-4">
+        <div className="space-y-2 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-bg-elev)] p-4">
           <StatusRow label="Tauri IPC" value={tauriStatus} />
           <StatusRow label="Sidecar" value={sidecarStatus} />
           <StatusRow
@@ -507,10 +516,10 @@ export function SettingsPage() {
 
       {/* Workspace Management */}
       <section className="mb-8">
-        <h3 className="mb-3 text-sm font-medium text-[var(--color-text-secondary)]">
+        <h3 className="mb-3 text-sm font-medium text-[var(--ui-fg-secondary)]">
           Workspaces
         </h3>
-        <div className="space-y-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-4">
+        <div className="space-y-3 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-bg-elev)] p-4">
           {/* Workspace list */}
           {workspaces.length > 0 ? (
             <div className="space-y-1">
@@ -520,28 +529,28 @@ export function SettingsPage() {
                   onClick={() => setActiveWorkspace(ws.id)}
                   className={`group flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 transition-colors ${
                     ws.id === activeWorkspaceId
-                      ? "bg-[var(--color-accent)]/10 border border-[var(--color-accent)]/30"
-                      : "border border-transparent hover:bg-[var(--color-bg-primary)]"
+                      ? "bg-[var(--ui-list-selected)] text-[var(--ui-list-selected-fg)] border border-transparent"
+                      : "border border-transparent hover:bg-[var(--ui-list-hover)]"
                   }`}
                 >
                   <FolderOpen
                     size={16}
                     className={
                       ws.id === activeWorkspaceId
-                        ? "text-[var(--color-accent)]"
-                        : "text-[var(--color-text-muted)]"
+                        ? "text-[var(--ui-accent)]"
+                        : "text-[var(--ui-fg-muted)]"
                     }
                   />
                   <div className="flex-1 min-w-0">
                     <div className="text-sm font-medium truncate">{ws.name}</div>
                     {ws.settings.rootPath && (
-                      <div className="text-xs text-[var(--color-text-muted)] truncate">
+                      <div className="text-xs text-[var(--ui-fg-muted)] truncate">
                         {ws.settings.rootPath}
                       </div>
                     )}
                   </div>
                   {ws.id === activeWorkspaceId && (
-                    <span className="text-[10px] font-medium uppercase text-[var(--color-accent)]">
+                    <span className="text-[10px] font-medium uppercase text-[var(--ui-accent)]">
                       Active
                     </span>
                   )}
@@ -550,7 +559,7 @@ export function SettingsPage() {
                       e.stopPropagation();
                       handleDeleteWorkspace(ws.id);
                     }}
-                    className="opacity-0 group-hover:opacity-100 text-[var(--color-text-muted)] hover:text-[var(--color-error)] p-1"
+                    className="opacity-0 group-hover:opacity-100 text-[var(--ui-fg-muted)] hover:text-[var(--ui-error)] p-1"
                     title="Delete workspace"
                   >
                     <Trash2 size={13} />
@@ -559,14 +568,14 @@ export function SettingsPage() {
               ))}
             </div>
           ) : (
-            <p className="text-sm text-[var(--color-text-muted)]">
+            <p className="text-sm text-[var(--ui-fg-muted)]">
               No workspaces yet. Click &ldquo;New Workspace&rdquo; below to create one.
             </p>
           )}
 
           {/* New workspace form */}
           {showNewWsForm ? (
-            <div className="space-y-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-primary)] p-3">
+            <div className="space-y-2 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-bg)] p-3">
               <input
                 type="text"
                 placeholder="Workspace name"
@@ -577,11 +586,11 @@ export function SettingsPage() {
                   if (e.key === "Escape") setShowNewWsForm(false);
                 }}
                 autoFocus
-                className="w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-3 py-1.5 text-sm outline-none focus:border-[var(--color-accent)]"
+                className="w-full rounded border border-[var(--ui-border)] bg-[var(--ui-bg-elev)] px-3 py-1.5 text-sm outline-none focus:border-[var(--ui-accent)]"
               />
               <div className="flex gap-2">
-                <div className="flex min-w-0 flex-1 items-center rounded border border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-3 py-1.5">
-                  <span className={`truncate text-sm ${wsNewPath ? "text-[var(--color-text)]" : "text-[var(--color-text-muted)]"}`}>
+                <div className="flex min-w-0 flex-1 items-center rounded border border-[var(--ui-border)] bg-[var(--ui-bg-elev)] px-3 py-1.5">
+                  <span className={`truncate text-sm ${wsNewPath ? "text-[var(--ui-fg)]" : "text-[var(--ui-fg-muted)]"}`}>
                     {wsNewPath || "No folder selected (optional)"}
                   </span>
                 </div>
@@ -590,7 +599,7 @@ export function SettingsPage() {
                     const selected = await pickFolder("Choose project folder");
                     if (selected) setWsNewPath(selected);
                   }}
-                  className="flex shrink-0 items-center gap-1.5 rounded border border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-3 py-1.5 text-sm text-[var(--color-text-muted)] transition-colors hover:border-[var(--color-accent)] hover:text-[var(--color-text)]"
+                  className="flex shrink-0 items-center gap-1.5 rounded border border-[var(--ui-border)] bg-[var(--ui-bg-elev)] px-3 py-1.5 text-sm text-[var(--ui-fg-muted)] transition-colors hover:border-[var(--ui-accent)] hover:text-[var(--ui-fg)]"
                 >
                   <FolderOpen size={14} />
                   Browse
@@ -603,14 +612,14 @@ export function SettingsPage() {
                     setWsNewName("");
                     setWsNewPath("");
                   }}
-                  className="rounded px-3 py-1.5 text-sm text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+                  className="rounded px-3 py-1.5 text-sm text-[var(--ui-fg-muted)] hover:text-[var(--ui-fg)]"
                 >
                   Cancel
                 </button>
                 <button
                   onClick={handleCreateWorkspace}
                   disabled={!wsNewName.trim()}
-                  className="rounded bg-[var(--color-accent)] px-4 py-1.5 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
+                  className="rounded bg-[var(--ui-accent)] px-4 py-1.5 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
                 >
                   Create
                 </button>
@@ -619,7 +628,7 @@ export function SettingsPage() {
           ) : (
             <button
               onClick={() => setShowNewWsForm(true)}
-              className="flex items-center gap-2 text-sm text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+              className="flex items-center gap-2 text-sm text-[var(--ui-fg-muted)] hover:text-[var(--ui-fg)]"
             >
               <Plus className="h-4 w-4" />
               New Workspace
@@ -628,8 +637,8 @@ export function SettingsPage() {
 
           {/* Active workspace settings */}
           {activeWorkspace && (
-            <div className="mt-4 space-y-3 border-t border-[var(--color-border)] pt-4">
-              <h4 className="text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
+            <div className="mt-4 space-y-3 border-t border-[var(--ui-border)] pt-4">
+              <h4 className="text-xs font-medium uppercase tracking-wide text-[var(--ui-fg-muted)]">
                 Active Workspace Settings
               </h4>
 
@@ -661,11 +670,11 @@ export function SettingsPage() {
 
               {/* Root Path — folder picker */}
               <div className="flex items-center gap-3">
-                <span className="min-w-[100px] text-xs text-[var(--color-text-muted)]">
+                <span className="min-w-[100px] text-xs text-[var(--ui-fg-muted)]">
                   Root Path
                 </span>
                 <div className="group flex min-w-0 flex-1 items-center gap-2">
-                  <span className={`truncate text-sm ${activeWorkspace.settings.rootPath ? "" : "text-[var(--color-text-muted)]"}`}>
+                  <span className={`truncate text-sm ${activeWorkspace.settings.rootPath ? "" : "text-[var(--ui-fg-muted)]"}`}>
                     {activeWorkspace.settings.rootPath || "(not set)"}
                   </span>
                   <button
@@ -673,7 +682,7 @@ export function SettingsPage() {
                       const selected = await pickFolder("Choose project folder");
                       if (selected) saveWorkspaceField("rootPath", selected);
                     }}
-                    className="shrink-0 rounded border border-[var(--color-border)] px-2 py-0.5 text-xs text-[var(--color-text-muted)] transition-colors hover:border-[var(--color-accent)] hover:text-[var(--color-text)]"
+                    className="shrink-0 rounded border border-[var(--ui-border)] px-2 py-0.5 text-xs text-[var(--ui-fg-muted)] transition-colors hover:border-[var(--ui-accent)] hover:text-[var(--ui-fg)]"
                   >
                     <FolderOpen size={12} className="inline mr-1" />
                     Browse
@@ -683,13 +692,13 @@ export function SettingsPage() {
 
               {/* Default Provider */}
               <div className="flex items-center gap-3">
-                <span className="min-w-[100px] text-xs text-[var(--color-text-muted)]">
+                <span className="min-w-[100px] text-xs text-[var(--ui-fg-muted)]">
                   Default Provider
                 </span>
                 <select
                   value={activeWorkspace.settings.defaultProviderId ?? ""}
                   onChange={(e) => saveWorkspaceField("defaultProviderId", e.target.value)}
-                  className="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-2 py-1 text-sm outline-none focus:border-[var(--color-accent)]"
+                  className="flex-1 rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] px-2 py-1 text-sm outline-none focus:border-[var(--ui-accent)]"
                 >
                   <option value="">None (select at run time)</option>
                   {adapters.map((a) => (
@@ -715,13 +724,13 @@ export function SettingsPage() {
 
               {/* Default Isolation */}
               <div className="flex items-center gap-3">
-                <span className="min-w-[100px] text-xs text-[var(--color-text-muted)]">
+                <span className="min-w-[100px] text-xs text-[var(--ui-fg-muted)]">
                   Isolation Level
                 </span>
                 <select
                   value={activeWorkspace.settings.defaultIsolationLevel}
                   onChange={(e) => saveWorkspaceField("defaultIsolationLevel", e.target.value)}
-                  className="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-2 py-1 text-sm outline-none focus:border-[var(--color-accent)]"
+                  className="flex-1 rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] px-2 py-1 text-sm outline-none focus:border-[var(--ui-accent)]"
                 >
                   <option value="process">Process</option>
                   <option value="container">Container</option>
@@ -731,7 +740,7 @@ export function SettingsPage() {
 
               {/* Guardian Enabled */}
               <div className="flex items-center gap-3">
-                <span className="min-w-[100px] text-xs text-[var(--color-text-muted)]">
+                <span className="min-w-[100px] text-xs text-[var(--ui-fg-muted)]">
                   Guardian
                 </span>
                 <button
@@ -743,8 +752,8 @@ export function SettingsPage() {
                   }
                   className={`relative h-5 w-9 rounded-full transition-colors ${
                     activeWorkspace.settings.guardianEnabled
-                      ? "bg-[var(--color-accent)]"
-                      : "bg-[var(--color-border)]"
+                      ? "bg-[var(--ui-accent)]"
+                      : "bg-[var(--ui-border)]"
                   }`}
                 >
                   <span
@@ -753,7 +762,7 @@ export function SettingsPage() {
                     }`}
                   />
                 </button>
-                <span className="text-xs text-[var(--color-text-muted)]">
+                <span className="text-xs text-[var(--ui-fg-muted)]">
                   {activeWorkspace.settings.guardianEnabled ? "Enabled" : "Disabled"}
                 </span>
               </div>
@@ -764,19 +773,19 @@ export function SettingsPage() {
 
       {/* Vault Management */}
       <section className="mb-8">
-        <h3 className="mb-3 text-sm font-medium text-[var(--color-text-secondary)]">
+        <h3 className="mb-3 text-sm font-medium text-[var(--ui-fg-secondary)]">
           Vault
         </h3>
-        <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-4">
+        <div className="rounded-lg border border-[var(--ui-border)] bg-[var(--ui-bg-elev)] p-4">
           {(error || vaultError) && (
-            <div className="mb-4 rounded bg-[var(--color-error)]/10 px-3 py-2 text-sm text-[var(--color-error)]">
+            <div className="mb-4 rounded bg-[var(--ui-error)]/10 px-3 py-2 text-sm text-[var(--ui-error)]">
               {error || vaultError}
             </div>
           )}
 
           {vaultStatus && !vaultStatus.exists && (
             <div className="space-y-3">
-              <p className="text-sm text-[var(--color-text-muted)]">
+              <p className="text-sm text-[var(--ui-fg-muted)]">
                 No vault found. Create one to securely store API keys and secrets for your agent runs.
               </p>
               <div className="flex gap-2">
@@ -786,11 +795,11 @@ export function SettingsPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && handleCreate()}
-                  className="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-1.5 text-sm outline-none focus:border-[var(--color-accent)]"
+                  className="flex-1 rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] px-3 py-1.5 text-sm outline-none focus:border-[var(--ui-accent)]"
                 />
                 <button
                   onClick={handleCreate}
-                  className="rounded bg-[var(--color-accent)] px-4 py-1.5 text-sm font-medium text-white hover:opacity-90"
+                  className="rounded bg-[var(--ui-accent)] px-4 py-1.5 text-sm font-medium text-white hover:opacity-90"
                 >
                   Create Vault
                 </button>
@@ -800,7 +809,7 @@ export function SettingsPage() {
 
           {vaultStatus && vaultStatus.exists && !vaultStatus.unlocked && (
             <div className="space-y-3">
-              <p className="text-sm text-[var(--color-text-muted)]">
+              <p className="text-sm text-[var(--ui-fg-muted)]">
                 Vault is locked. Enter your password to unlock.
               </p>
               <div className="flex gap-2">
@@ -810,18 +819,18 @@ export function SettingsPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && handleUnlock()}
-                  className="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-1.5 text-sm outline-none focus:border-[var(--color-accent)]"
+                  className="flex-1 rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] px-3 py-1.5 text-sm outline-none focus:border-[var(--ui-accent)]"
                 />
                 <button
                   onClick={handleUnlock}
-                  className="rounded bg-[var(--color-accent)] px-4 py-1.5 text-sm font-medium text-white hover:opacity-90"
+                  className="rounded bg-[var(--ui-accent)] px-4 py-1.5 text-sm font-medium text-white hover:opacity-90"
                 >
                   <Unlock className="inline-block h-4 w-4" />
                 </button>
                 {vaultStatus.biometric_available && (
                   <button
                     onClick={handleBiometricUnlock}
-                    className="rounded border border-[var(--color-border)] px-4 py-1.5 text-sm hover:bg-[var(--color-bg-primary)]"
+                    className="rounded border border-[var(--ui-border)] px-4 py-1.5 text-sm hover:bg-[var(--ui-bg)]"
                     title="Unlock with Touch ID"
                   >
                     <Fingerprint className="inline-block h-4 w-4" />
@@ -834,21 +843,21 @@ export function SettingsPage() {
           {vaultStatus && vaultStatus.unlocked && (
             <div className="space-y-4">
               <div className="flex items-center justify-between">
-                <span className="text-sm text-[var(--color-text-muted)]">
+                <span className="text-sm text-[var(--ui-fg-muted)]">
                   {secrets.length} secret{secrets.length !== 1 ? "s" : ""}{" "}
                   stored
                 </span>
                 <div className="flex gap-2">
                   <button
                     onClick={() => setShowAddForm(!showAddForm)}
-                    className="flex items-center gap-1.5 rounded border border-[var(--color-border)] px-3 py-1.5 text-sm hover:bg-[var(--color-bg-primary)]"
+                    className="flex items-center gap-1.5 rounded border border-[var(--ui-border)] px-3 py-1.5 text-sm hover:bg-[var(--ui-bg)]"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     Add Secret
                   </button>
                   <button
                     onClick={handleLock}
-                    className="flex items-center gap-1.5 rounded border border-[var(--color-border)] px-3 py-1.5 text-sm hover:bg-[var(--color-bg-primary)]"
+                    className="flex items-center gap-1.5 rounded border border-[var(--ui-border)] px-3 py-1.5 text-sm hover:bg-[var(--ui-bg)]"
                   >
                     <Lock className="h-3.5 w-3.5" />
                     Lock
@@ -857,13 +866,13 @@ export function SettingsPage() {
               </div>
 
               {showAddForm && (
-                <div className="space-y-2 rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] p-3">
+                <div className="space-y-2 rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] p-3">
                   <input
                     type="text"
                     placeholder="Secret name (e.g. ANTHROPIC_API_KEY)"
                     value={newSecretName}
                     onChange={(e) => setNewSecretName(e.target.value)}
-                    className="w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-3 py-1.5 text-sm outline-none focus:border-[var(--color-accent)]"
+                    className="w-full rounded border border-[var(--ui-border)] bg-[var(--ui-bg-elev)] px-3 py-1.5 text-sm outline-none focus:border-[var(--ui-accent)]"
                   />
                   <div className="relative">
                     <input
@@ -871,12 +880,12 @@ export function SettingsPage() {
                       placeholder="Secret value"
                       value={newSecretValue}
                       onChange={(e) => setNewSecretValue(e.target.value)}
-                      className="w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-3 py-1.5 pr-10 text-sm outline-none focus:border-[var(--color-accent)]"
+                      className="w-full rounded border border-[var(--ui-border)] bg-[var(--ui-bg-elev)] px-3 py-1.5 pr-10 text-sm outline-none focus:border-[var(--ui-accent)]"
                     />
                     <button
                       type="button"
                       onClick={() => setShowValue(!showValue)}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--ui-fg-muted)] hover:text-[var(--ui-fg)]"
                     >
                       {showValue ? (
                         <EyeOff className="h-4 w-4" />
@@ -893,13 +902,13 @@ export function SettingsPage() {
                         setNewSecretValue("");
                         setShowValue(false);
                       }}
-                      className="rounded px-3 py-1.5 text-sm text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
+                      className="rounded px-3 py-1.5 text-sm text-[var(--ui-fg-muted)] hover:text-[var(--ui-fg)]"
                     >
                       Cancel
                     </button>
                     <button
                       onClick={handleAddSecret}
-                      className="rounded bg-[var(--color-accent)] px-4 py-1.5 text-sm font-medium text-white hover:opacity-90"
+                      className="rounded bg-[var(--ui-accent)] px-4 py-1.5 text-sm font-medium text-white hover:opacity-90"
                     >
                       Save
                     </button>
@@ -912,19 +921,19 @@ export function SettingsPage() {
                   {secrets.map((secret) => (
                     <div
                       key={secret.id}
-                      className="flex items-center justify-between rounded px-3 py-2 hover:bg-[var(--color-bg-primary)]"
+                      className="flex items-center justify-between rounded px-3 py-2 hover:bg-[var(--ui-bg)]"
                     >
                       <div>
                         <span className="text-sm font-medium">
                           {secret.name}
                         </span>
-                        <span className="ml-2 text-xs text-[var(--color-text-muted)]">
-                          {new Date(secret.created_at).toLocaleDateString()}
+                        <span className="ml-2 text-xs text-[var(--ui-fg-muted)]">
+                          {secret.created_at ? new Date(secret.created_at).toLocaleDateString() : ""}
                         </span>
                       </div>
                       <button
                         onClick={() => handleDeleteSecret(secret.id)}
-                        className="rounded p-1 text-[var(--color-text-muted)] hover:bg-[var(--color-error)]/10 hover:text-[var(--color-error)]"
+                        className="rounded p-1 text-[var(--ui-fg-muted)] hover:bg-[var(--ui-error)]/10 hover:text-[var(--ui-error)]"
                         title="Delete secret"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -940,24 +949,24 @@ export function SettingsPage() {
 
       {/* Sandbox */}
       <section className="mb-8">
-        <h3 className="mb-3 text-sm font-medium text-[var(--color-text-secondary)]">
+        <h3 className="mb-3 text-sm font-medium text-[var(--ui-fg-secondary)]">
           Sandbox
         </h3>
-        <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-4">
-          <span className="text-xs font-medium text-[var(--color-text-muted)]">
+        <div className="rounded-lg border border-[var(--ui-border)] bg-[var(--ui-bg-elev)] p-4">
+          <span className="text-xs font-medium text-[var(--ui-fg-muted)]">
             Isolation Backends
           </span>
           <div className="mt-2 flex gap-2">
             {sandboxStatus?.available_levels.map((level) => (
               <span
                 key={level}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-border)] px-3 py-1 text-xs"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--ui-border)] px-3 py-1 text-xs"
               >
-                <Shield className="h-3 w-3 text-[var(--color-success)]" />
+                <Shield className="h-3 w-3 text-[var(--ui-success)]" />
                 {level}
               </span>
             )) ?? (
-              <span className="text-xs text-[var(--color-text-muted)]">
+              <span className="text-xs text-[var(--ui-fg-muted)]">
                 Loading...
               </span>
             )}
@@ -966,24 +975,24 @@ export function SettingsPage() {
       </section>
 
       {/* ── MCP Servers ─────────────────────────────────── */}
-      <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-primary)]">
+      <div className="rounded-lg border border-[var(--ui-border)] bg-[var(--ui-bg)]">
         <button
           className="flex w-full items-center gap-3 p-4"
           onClick={() => setShowMcp(!showMcp)}
         >
           {showMcp ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-          <Server className="h-4 w-4 text-[var(--color-accent)]" />
-          <span className="text-sm font-medium text-[var(--color-text)]">
+          <Server className="h-4 w-4 text-[var(--ui-accent)]" />
+          <span className="text-sm font-medium text-[var(--ui-fg)]">
             MCP Servers
           </span>
-          <span className="ml-auto text-xs text-[var(--color-text-muted)]">
+          <span className="ml-auto text-xs text-[var(--ui-fg-muted)]">
             {mcpConnected.size}/{Object.keys(mcpServers).length} connected
           </span>
         </button>
 
         {showMcp && (
-          <div className="border-t border-[var(--color-border)] p-4 space-y-4">
-            <p className="text-xs text-[var(--color-text-muted)]">
+          <div className="border-t border-[var(--ui-border)] p-4 space-y-4">
+            <p className="text-xs text-[var(--ui-fg-muted)]">
               MCP servers provide tools (file access, web fetch, shell, git) for agent runs.
               Add servers and connect them to make their tools available.
             </p>
@@ -997,12 +1006,12 @@ export function SettingsPage() {
                   return (
                     <div
                       key={id}
-                      className="flex items-center gap-3 rounded border border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-3 py-2"
+                      className="flex items-center gap-3 rounded border border-[var(--ui-border)] bg-[var(--ui-bg-elev)] px-3 py-2"
                     >
-                      <Plug className={`h-3.5 w-3.5 ${connected ? "text-green-400" : "text-[var(--color-text-muted)]"}`} />
+                      <Plug className={`h-3.5 w-3.5 ${connected ? "text-green-400" : "text-[var(--ui-fg-muted)]"}`} />
                       <div className="flex-1 min-w-0">
-                        <div className="text-sm font-medium text-[var(--color-text)]">{id}</div>
-                        <div className="truncate text-[10px] font-mono text-[var(--color-text-muted)]">
+                        <div className="text-sm font-medium text-[var(--ui-fg)]">{id}</div>
+                        <div className="truncate text-[10px] font-mono text-[var(--ui-fg-muted)]">
                           {config.command} {config.args.join(" ")}
                         </div>
                       </div>
@@ -1012,7 +1021,7 @@ export function SettingsPage() {
                         className={`rounded px-2.5 py-1 text-xs font-medium ${
                           connected
                             ? "bg-green-500/10 text-green-400 hover:bg-red-500/10 hover:text-red-400"
-                            : "bg-[var(--color-accent)]/10 text-[var(--color-accent)] hover:bg-[var(--color-accent)]/20"
+                            : "bg-[var(--ui-accent)]/10 text-[var(--ui-accent)] hover:bg-[var(--ui-accent)]/20"
                         }`}
                       >
                         {connecting ? (
@@ -1025,7 +1034,7 @@ export function SettingsPage() {
                       </button>
                       <button
                         onClick={() => removeMcpServer(id)}
-                        className="text-[var(--color-text-muted)] hover:text-red-400"
+                        className="text-[var(--ui-fg-muted)] hover:text-red-400"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -1036,20 +1045,20 @@ export function SettingsPage() {
             )}
 
             {/* Add new server */}
-            <div className="space-y-2 rounded border border-dashed border-[var(--color-border)] p-3">
-              <div className="text-xs font-medium text-[var(--color-text-muted)]">Add MCP Server</div>
+            <div className="space-y-2 rounded border border-dashed border-[var(--ui-border)] p-3">
+              <div className="text-xs font-medium text-[var(--ui-fg-muted)]">Add MCP Server</div>
               <div className="flex gap-2">
                 <input
                   value={newServerName}
                   onChange={(e) => setNewServerName(e.target.value)}
                   placeholder="Server name (e.g. filesystem)"
-                  className="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-2 py-1.5 text-xs outline-none focus:border-[var(--color-accent)]"
+                  className="flex-1 rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] px-2 py-1.5 text-xs outline-none focus:border-[var(--ui-accent)]"
                 />
                 <input
                   value={newServerCommand}
                   onChange={(e) => setNewServerCommand(e.target.value)}
                   placeholder="Command"
-                  className="w-20 rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-2 py-1.5 text-xs outline-none focus:border-[var(--color-accent)]"
+                  className="w-20 rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] px-2 py-1.5 text-xs outline-none focus:border-[var(--ui-accent)]"
                 />
               </div>
               <div className="flex gap-2">
@@ -1057,13 +1066,13 @@ export function SettingsPage() {
                   value={newServerArgs}
                   onChange={(e) => setNewServerArgs(e.target.value)}
                   placeholder="Arguments (e.g. -y @modelcontextprotocol/server-filesystem /path)"
-                  className="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-2 py-1.5 font-mono text-xs outline-none focus:border-[var(--color-accent)]"
+                  className="flex-1 rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] px-2 py-1.5 font-mono text-xs outline-none focus:border-[var(--ui-accent)]"
                   onKeyDown={(e) => e.key === "Enter" && addMcpServer()}
                 />
                 <button
                   onClick={addMcpServer}
                   disabled={!newServerName.trim() || !newServerCommand.trim()}
-                  className="flex items-center gap-1 rounded bg-[var(--color-accent)] px-3 py-1.5 text-xs text-white hover:opacity-90 disabled:opacity-50"
+                  className="flex items-center gap-1 rounded bg-[var(--ui-accent)] px-3 py-1.5 text-xs text-white hover:opacity-90 disabled:opacity-50"
                 >
                   <Plus className="h-3 w-3" /> Add
                 </button>
@@ -1072,7 +1081,7 @@ export function SettingsPage() {
 
             {/* Preset servers */}
             <div className="space-y-1">
-              <div className="text-xs font-medium text-[var(--color-text-muted)]">Quick Add Presets</div>
+              <div className="text-xs font-medium text-[var(--ui-fg-muted)]">Quick Add Presets</div>
               <div className="flex flex-wrap gap-1.5">
                 {[
                   { name: "filesystem", cmd: "npx", args: "-y @modelcontextprotocol/server-filesystem /" },
@@ -1096,7 +1105,7 @@ export function SettingsPage() {
                         }).catch(console.error);
                       }
                     }}
-                    className="rounded border border-[var(--color-border)] px-2 py-1 text-[10px] text-[var(--color-text-muted)] hover:border-[var(--color-accent)]/50 hover:text-[var(--color-accent)]"
+                    className="rounded border border-[var(--ui-border)] px-2 py-1 text-[10px] text-[var(--ui-fg-muted)] hover:border-[var(--ui-accent)]/50 hover:text-[var(--ui-accent)]"
                   >
                     + {preset.name}
                   </button>
@@ -1109,22 +1118,22 @@ export function SettingsPage() {
 
       {/* Guardian */}
       <section className="mb-8">
-        <h3 className="mb-3 text-sm font-medium text-[var(--color-text-secondary)]">
+        <h3 className="mb-3 text-sm font-medium text-[var(--ui-fg-secondary)]">
           Guardian
         </h3>
-        <div className="space-y-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-4">
+        <div className="space-y-4 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-bg-elev)] p-4">
           {/* Enable toggle + provider/model */}
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Bot className="h-4 w-4 text-[var(--color-accent)]" />
+              <Bot className="h-4 w-4 text-[var(--ui-accent)]" />
               <span className="text-sm font-medium">LLM Evaluator</span>
             </div>
             <button
               onClick={() => setGuardianEnabled(!guardianConfig.enabled)}
               className={`relative h-5 w-9 rounded-full transition-colors ${
                 guardianEnabled
-                  ? "bg-[var(--color-accent)]"
-                  : "bg-[var(--color-border)]"
+                  ? "bg-[var(--ui-accent)]"
+                  : "bg-[var(--ui-border)]"
               }`}
             >
               <span
@@ -1140,7 +1149,7 @@ export function SettingsPage() {
               {/* Provider + Model selectors */}
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-[var(--color-text-muted)]">
+                  <label className="mb-1 block text-xs font-medium text-[var(--ui-fg-muted)]">
                     Provider
                   </label>
                   <select
@@ -1152,7 +1161,7 @@ export function SettingsPage() {
                         setGuardianBaseUrl(selected.defaultBaseUrl);
                       }
                     }}
-                    className="w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-1.5 text-sm outline-none focus:border-[var(--color-accent)]"
+                    className="w-full rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] px-3 py-1.5 text-sm outline-none focus:border-[var(--ui-accent)]"
                   >
                     {adapters.map((a) => (
                       <option key={a.id} value={a.id}>
@@ -1162,13 +1171,13 @@ export function SettingsPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-[var(--color-text-muted)]">
+                  <label className="mb-1 block text-xs font-medium text-[var(--ui-fg-muted)]">
                     Model
                   </label>
                   <select
                     value={guardianModel}
                     onChange={(e) => setGuardianModel(e.target.value)}
-                    className="w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-1.5 text-sm outline-none focus:border-[var(--color-accent)]"
+                    className="w-full rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] px-3 py-1.5 text-sm outline-none focus:border-[var(--ui-accent)]"
                   >
                     {guardianModels.map((m) => (
                       <option key={m.id} value={m.id}>
@@ -1181,14 +1190,14 @@ export function SettingsPage() {
 
               {/* Base URL */}
               <div>
-                <label className="mb-1 block text-xs font-medium text-[var(--color-text-muted)]">
+                <label className="mb-1 block text-xs font-medium text-[var(--ui-fg-muted)]">
                   Endpoint URL
                 </label>
                 <input
                   type="text"
                   value={guardianBaseUrl}
                   onChange={(e) => setGuardianBaseUrl(e.target.value)}
-                  className="w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-1.5 text-sm outline-none focus:border-[var(--color-accent)]"
+                  className="w-full rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] px-3 py-1.5 text-sm outline-none focus:border-[var(--ui-accent)]"
                 />
               </div>
 
@@ -1196,7 +1205,7 @@ export function SettingsPage() {
               <div>
                 <button
                   onClick={() => setShowPrompt(!showPrompt)}
-                  className="flex items-center gap-1.5 text-xs font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+                  className="flex items-center gap-1.5 text-xs font-medium text-[var(--ui-fg-muted)] hover:text-[var(--ui-fg)]"
                 >
                   {showPrompt ? (
                     <ChevronDown className="h-3 w-3" />
@@ -1210,7 +1219,7 @@ export function SettingsPage() {
                     value={guardianPrompt}
                     onChange={(e) => setGuardianPrompt(e.target.value)}
                     rows={8}
-                    className="mt-2 w-full resize-y rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] p-3 font-mono text-xs text-[var(--color-text)] outline-none focus:border-[var(--color-accent)]"
+                    className="mt-2 w-full resize-y rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] p-3 font-mono text-xs text-[var(--ui-fg)] outline-none focus:border-[var(--ui-accent)]"
                   />
                 )}
               </div>
@@ -1221,7 +1230,7 @@ export function SettingsPage() {
           <div>
             <button
               onClick={() => setShowRules(!showRules)}
-              className="flex items-center gap-1.5 text-xs font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+              className="flex items-center gap-1.5 text-xs font-medium text-[var(--ui-fg-muted)] hover:text-[var(--ui-fg)]"
             >
               {showRules ? (
                 <ChevronDown className="h-3 w-3" />
@@ -1235,12 +1244,12 @@ export function SettingsPage() {
                 {guardianRules.map((rule) => (
                   <div
                     key={rule.name}
-                    className="flex items-center justify-between rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-2"
+                    className="flex items-center justify-between rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] px-3 py-2"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         <GuardianDecisionIcon decision={rule.decision} />
-                        <span className="text-xs font-medium text-[var(--color-text)]">
+                        <span className="text-xs font-medium text-[var(--ui-fg)]">
                           {rule.name}
                         </span>
                         <span
@@ -1249,14 +1258,14 @@ export function SettingsPage() {
                           {rule.severity}
                         </span>
                       </div>
-                      <p className="mt-0.5 text-[11px] text-[var(--color-text-muted)]">
+                      <p className="mt-0.5 text-[11px] text-[var(--ui-fg-muted)]">
                         {rule.description}
                       </p>
                       <div className="mt-1 flex flex-wrap gap-1">
                         {rule.patterns.map((p) => (
                           <code
                             key={p}
-                            className="rounded bg-[var(--color-bg-secondary)] px-1.5 py-0.5 text-[10px] text-[var(--color-text-muted)]"
+                            className="rounded bg-[var(--ui-bg-elev)] px-1.5 py-0.5 text-[10px] text-[var(--ui-fg-muted)]"
                           >
                             {p}
                           </code>
@@ -1270,8 +1279,8 @@ export function SettingsPage() {
           </div>
 
           {/* Test guardian */}
-          <div className="border-t border-[var(--color-border)] pt-4">
-            <span className="text-xs font-medium text-[var(--color-text-muted)]">
+          <div className="border-t border-[var(--ui-border)] pt-4">
+            <span className="text-xs font-medium text-[var(--ui-fg-muted)]">
               Test Guardian
             </span>
             <div className="mt-2 flex gap-2">
@@ -1281,12 +1290,12 @@ export function SettingsPage() {
                 onChange={(e) => setGuardianTestInput(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && !guardianLoading && handleGuardianTest()}
                 placeholder="e.g. execute: rm -rf /"
-                className="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-1.5 text-sm outline-none focus:border-[var(--color-accent)]"
+                className="flex-1 rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] px-3 py-1.5 text-sm outline-none focus:border-[var(--ui-accent)]"
               />
               <button
                 onClick={handleGuardianTest}
                 disabled={guardianLoading}
-                className="rounded border border-[var(--color-border)] px-3 py-1.5 text-sm hover:bg-[var(--color-bg-primary)] disabled:opacity-50"
+                className="rounded border border-[var(--ui-border)] px-3 py-1.5 text-sm hover:bg-[var(--ui-bg)] disabled:opacity-50"
               >
                 {guardianLoading ? "Evaluating..." : "Evaluate"}
               </button>
@@ -1296,8 +1305,8 @@ export function SettingsPage() {
             {llmResult && (
               <div className="mt-3 space-y-2">
                 {/* Rule-based result */}
-                <div className="rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] p-3">
-                  <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-[var(--color-text-muted)]">
+                <div className="rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] p-3">
+                  <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-[var(--ui-fg-muted)]">
                     Rule-based
                   </div>
                   <div className="flex items-center gap-2">
@@ -1307,12 +1316,12 @@ export function SettingsPage() {
                       {llmResult.rule.severity}
                     </span>
                   </div>
-                  <p className="mt-1 text-xs text-[var(--color-text-muted)]">{llmResult.rule.reason}</p>
+                  <p className="mt-1 text-xs text-[var(--ui-fg-muted)]">{llmResult.rule.reason}</p>
                 </div>
 
                 {/* LLM result */}
-                <div className="rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] p-3">
-                  <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-[var(--color-accent)]">
+                <div className="rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] p-3">
+                  <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-[var(--ui-accent)]">
                     LLM ({guardianProvider} / {guardianModel})
                   </div>
                   <div className="flex items-center gap-2">
@@ -1322,12 +1331,12 @@ export function SettingsPage() {
                       {llmResult.llm.severity}
                     </span>
                   </div>
-                  <p className="mt-1 text-xs text-[var(--color-text-muted)]">{llmResult.llm.reason}</p>
+                  <p className="mt-1 text-xs text-[var(--ui-fg-muted)]">{llmResult.llm.reason}</p>
                 </div>
 
                 {/* Final decision */}
-                <div className="rounded border-2 border-[var(--color-accent)]/30 bg-[var(--color-bg-primary)] p-3">
-                  <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-[var(--color-text)]">
+                <div className="rounded border-2 border-[var(--ui-accent)]/30 bg-[var(--ui-bg)] p-3">
+                  <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-[var(--ui-fg)]">
                     Final Decision (worst of both)
                   </div>
                   <div className="flex items-center gap-2">
@@ -1337,14 +1346,14 @@ export function SettingsPage() {
                       {llmResult.final.severity}
                     </span>
                   </div>
-                  <p className="mt-1 text-xs text-[var(--color-text-muted)]">{llmResult.final.reason}</p>
+                  <p className="mt-1 text-xs text-[var(--ui-fg-muted)]">{llmResult.final.reason}</p>
                 </div>
               </div>
             )}
 
             {/* Simple result — shown when LLM is disabled */}
             {!llmResult && guardianResult && (
-              <div className="mt-3 rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] p-3">
+              <div className="mt-3 rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] p-3">
                 <div className="flex items-center gap-2">
                   <GuardianDecisionIcon decision={guardianResult.decision} />
                   <span className="text-sm font-medium">
@@ -1356,11 +1365,11 @@ export function SettingsPage() {
                     {guardianResult.severity}
                   </span>
                 </div>
-                <p className="mt-1 text-xs text-[var(--color-text-muted)]">
+                <p className="mt-1 text-xs text-[var(--ui-fg-muted)]">
                   {guardianResult.reason}
                 </p>
                 {guardianResult.matched_rule && (
-                  <p className="mt-1 text-xs text-[var(--color-text-muted)]">
+                  <p className="mt-1 text-xs text-[var(--ui-fg-muted)]">
                     Rule: {guardianResult.matched_rule}
                   </p>
                 )}
@@ -1377,17 +1386,118 @@ export function SettingsPage() {
 // ── Guardian configuration constants ─────────────────────────────────
 
 
+function AppearanceSection() {
+  const uiThemeId = useAppStore((s) => s.preferences.uiThemeId);
+  const uiThemeMode = useAppStore((s) => s.preferences.uiThemeMode);
+  const contentMode = useAppStore((s) => s.preferences.contentMode);
+  const setPreferences = useAppStore((s) => s.setPreferences);
+
+  return (
+    <section className="mb-8">
+      <h3 className="mb-3 text-sm font-medium text-[var(--ui-fg-secondary)]">
+        Appearance
+      </h3>
+      <div className="space-y-5 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-bg-elev)] p-4">
+        {/* UI theme picker — drives application chrome. */}
+        <div className="flex items-center gap-3">
+          <Palette className="h-4 w-4 shrink-0 text-[var(--ui-accent)]" />
+          <div className="flex-1">
+            <div className="text-sm font-medium">UI Theme</div>
+            <p className="text-[11px] text-[var(--ui-fg-muted)]">
+              Re-skins the app chrome from a VSCode color theme.
+            </p>
+          </div>
+          <select
+            value={uiThemeId}
+            onChange={(e) => setPreferences({ uiThemeId: e.target.value })}
+            className="rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] px-3 py-1.5 text-sm outline-none focus:border-[var(--ui-accent)]"
+          >
+            {BUILTIN_THEMES.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* UI mode (light/dark/system) — picks the variant from the bundle. */}
+        <div className="flex items-center gap-3">
+          <span className="min-w-[120px] text-xs text-[var(--ui-fg-muted)]">
+            UI mode
+          </span>
+          <ModeSegmented
+            value={uiThemeMode}
+            onChange={(m) => setPreferences({ uiThemeMode: m })}
+          />
+        </div>
+
+        <div className="border-t border-[var(--ui-border)] pt-4">
+          {/* Content mode — independent of UI. White is the default. */}
+          <div className="flex items-center gap-3">
+            <Eye className="h-4 w-4 shrink-0 text-[var(--ui-fg-muted)]" />
+            <div className="flex-1">
+              <div className="text-sm font-medium">Rendered Content</div>
+              <p className="text-[11px] text-[var(--ui-fg-muted)]">
+                How the rendered MDX page reads. Independent from the UI theme.
+                Light is the default — agent output is meant to read like a
+                webpage.
+              </p>
+            </div>
+            <ModeSegmented
+              value={contentMode}
+              onChange={(m) => setPreferences({ contentMode: m })}
+            />
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function ModeSegmented({
+  value,
+  onChange,
+}: {
+  value: ThemeMode;
+  onChange: (mode: ThemeMode) => void;
+}) {
+  const opts: Array<{ id: ThemeMode; label: string; Icon: typeof Sun }> = [
+    { id: "light", label: "Light", Icon: Sun },
+    { id: "dark", label: "Dark", Icon: Moon },
+    { id: "system", label: "System", Icon: Monitor },
+  ];
+  return (
+    <div className="flex items-center gap-0.5 rounded-md border border-[var(--ui-border)] p-0.5">
+      {opts.map(({ id, label, Icon }) => (
+        <button
+          key={id}
+          onClick={() => onChange(id)}
+          title={label}
+          className={`flex items-center gap-1.5 rounded px-2 py-1 text-xs transition-colors ${
+            value === id
+              ? "bg-[var(--ui-accent)]/15 text-[var(--ui-accent)]"
+              : "text-[var(--ui-fg-muted)] hover:text-[var(--ui-fg)]"
+          }`}
+        >
+          <Icon className="h-3.5 w-3.5" />
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function GuardianDecisionIcon({ decision }: { decision: string }) {
   switch (decision) {
     case "Allow":
-      return <Shield className="h-4 w-4 text-[var(--color-success)]" />;
+      return <Shield className="h-4 w-4 text-[var(--ui-success)]" />;
     case "Flag":
-      return <ShieldAlert className="h-4 w-4 text-[var(--color-warning)]" />;
+      return <ShieldAlert className="h-4 w-4 text-[var(--ui-warning)]" />;
     case "Block":
-      return <ShieldX className="h-4 w-4 text-[var(--color-error)]" />;
+      return <ShieldX className="h-4 w-4 text-[var(--ui-error)]" />;
     case "Escalate":
       return (
-        <ArrowUpCircle className="h-4 w-4 text-[var(--color-warning)]" />
+        <ArrowUpCircle className="h-4 w-4 text-[var(--ui-warning)]" />
       );
     default:
       return <Shield className="h-4 w-4" />;
@@ -1397,13 +1507,13 @@ function GuardianDecisionIcon({ decision }: { decision: string }) {
 function severityColor(severity: string): string {
   switch (severity) {
     case "Low":
-      return "bg-[var(--color-success)]/10 text-[var(--color-success)]";
+      return "bg-[var(--ui-success)]/10 text-[var(--ui-success)]";
     case "Medium":
-      return "bg-[var(--color-warning)]/10 text-[var(--color-warning)]";
+      return "bg-[var(--ui-warning)]/10 text-[var(--ui-warning)]";
     case "High":
-      return "bg-[var(--color-error)]/10 text-[var(--color-error)]";
+      return "bg-[var(--ui-error)]/10 text-[var(--ui-error)]";
     case "Critical":
-      return "bg-[var(--color-error)]/20 text-[var(--color-error)]";
+      return "bg-[var(--ui-error)]/20 text-[var(--ui-error)]";
     default:
       return "";
   }
@@ -1432,7 +1542,7 @@ function SettingsField({
 }) {
   return (
     <div className="flex items-center gap-3">
-      <span className="min-w-[100px] text-xs text-[var(--color-text-muted)]">
+      <span className="min-w-[100px] text-xs text-[var(--ui-fg-muted)]">
         {label}
       </span>
       {editing ? (
@@ -1447,17 +1557,17 @@ function SettingsField({
             }}
             placeholder={placeholder}
             autoFocus
-            className="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-2 py-1 text-sm outline-none focus:border-[var(--color-accent)]"
+            className="flex-1 rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] px-2 py-1 text-sm outline-none focus:border-[var(--ui-accent)]"
           />
           <button
             onClick={onSave}
-            className="text-[var(--color-success)] hover:opacity-80"
+            className="text-[var(--ui-success)] hover:opacity-80"
           >
             <Check size={14} />
           </button>
           <button
             onClick={onCancel}
-            className="text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+            className="text-[var(--ui-fg-muted)] hover:text-[var(--ui-fg)]"
           >
             <X size={14} />
           </button>
@@ -1467,7 +1577,7 @@ function SettingsField({
           <span className="text-sm truncate">{value}</span>
           <button
             onClick={onEdit}
-            className="opacity-0 group-hover:opacity-100 text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+            className="opacity-0 group-hover:opacity-100 text-[var(--ui-fg-muted)] hover:text-[var(--ui-fg)]"
           >
             <Pencil size={12} />
           </button>
@@ -1485,29 +1595,29 @@ function StatusRow({ label, value }: { label: string; value: string | null }) {
   return (
     <div className="flex items-center gap-3 text-sm">
       {isLoading ? (
-        <Loader2 className="h-3 w-3 shrink-0 animate-spin text-[var(--color-text-muted)]" />
+        <Loader2 className="h-3 w-3 shrink-0 animate-spin text-[var(--ui-fg-muted)]" />
       ) : (
         <span
           className={`inline-block h-2 w-2 shrink-0 rounded-full ${
             isError
-              ? "bg-[var(--color-error)]"
+              ? "bg-[var(--ui-error)]"
               : isLocked
-                ? "bg-[var(--color-warning)]"
-                : "bg-[var(--color-success)]"
+                ? "bg-[var(--ui-warning)]"
+                : "bg-[var(--ui-success)]"
           }`}
         />
       )}
-      <span className="min-w-[80px] text-[var(--color-text-muted)]">
+      <span className="min-w-[80px] text-[var(--ui-fg-muted)]">
         {label}
       </span>
       {isLoading ? (
-        <span className="h-4 w-24 animate-pulse rounded bg-[var(--color-border)]" />
+        <span className="h-4 w-24 animate-pulse rounded bg-[var(--ui-border)]" />
       ) : (
         <span
           className={
             isError
-              ? "text-[var(--color-error)]"
-              : "text-[var(--color-text-primary)]"
+              ? "text-[var(--ui-error)]"
+              : "text-[var(--ui-fg)]"
           }
         >
           {value}

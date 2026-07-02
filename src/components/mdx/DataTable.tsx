@@ -104,8 +104,8 @@ export function DataTable({
 
   if (!data || data.length === 0) {
     return (
-      <div className="flex items-center justify-center rounded border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-6">
-        <p className="text-xs text-[var(--color-text-muted)]">
+      <div className="flex items-center justify-center rounded border border-[var(--content-surface-border)] bg-[var(--content-surface)] p-6">
+        <p className="text-xs text-[var(--content-fg-muted)]">
           No table data provided
         </p>
       </div>
@@ -113,10 +113,10 @@ export function DataTable({
   }
 
   return (
-    <div className="my-3 overflow-hidden rounded-lg border border-[var(--color-border)]">
+    <div className="my-3 overflow-hidden rounded-lg border border-[var(--content-surface-border)]">
       {title && (
-        <div className="border-b border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-4 py-2">
-          <h4 className="text-sm font-medium text-[var(--color-text-primary)]">
+        <div className="border-b border-[var(--content-surface-border)] bg-[var(--content-surface)] px-4 py-2">
+          <h4 className="text-sm font-medium text-[var(--content-fg)]">
             {title}
           </h4>
         </div>
@@ -127,16 +127,16 @@ export function DataTable({
             {table.getHeaderGroups().map((headerGroup) => (
               <tr
                 key={headerGroup.id}
-                className="border-b border-[var(--color-border)] bg-[var(--color-bg-secondary)]"
+                className="border-b border-[var(--content-surface-border)] bg-[var(--content-surface)]"
               >
                 {headerGroup.headers.map((header) => {
                   const align = (header.column.columnDef.meta as any)?.align ?? "left";
                   return (
                     <th
                       key={header.id}
-                      className={`px-4 py-2 text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)] ${
+                      className={`px-4 py-2 text-xs font-medium uppercase tracking-wide text-[var(--content-fg-muted)] ${
                         align === "right" ? "text-right" : "text-left"
-                      } ${sortable ? "cursor-pointer select-none hover:text-[var(--color-text-secondary)]" : ""}`}
+                      } ${sortable ? "cursor-pointer select-none hover:text-[var(--content-fg-secondary)]" : ""}`}
                       onClick={
                         sortable
                           ? header.column.getToggleSortingHandler()
@@ -170,9 +170,9 @@ export function DataTable({
             {table.getRowModel().rows.map((row, rowIdx) => (
               <tr
                 key={row.id}
-                className={`border-b border-[var(--color-border)] last:border-0 ${
+                className={`border-b border-[var(--content-surface-border)] last:border-0 ${
                   striped && rowIdx % 2 === 1
-                    ? "bg-[var(--color-bg-secondary)]/50"
+                    ? "bg-[var(--content-surface)]/50"
                     : ""
                 }`}
               >
@@ -181,7 +181,7 @@ export function DataTable({
                   return (
                     <td
                       key={cell.id}
-                      className={`px-4 py-2 text-[var(--color-text-primary)] ${
+                      className={`px-4 py-2 text-[var(--content-fg)] ${
                         align === "right" ? "text-right" : "text-left"
                       }`}
                     >

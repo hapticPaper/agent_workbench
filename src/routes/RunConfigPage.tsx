@@ -76,11 +76,10 @@ function SkillPicker({
   };
 
   const selectedSkills = skills.filter((s) => selectedIds.has(s.id));
-  const unselectedSkills = skills.filter((s) => !selectedIds.has(s.id));
 
   return (
     <fieldset className="space-y-2">
-      <legend className="text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
+      <legend className="text-xs font-medium uppercase tracking-wide text-[var(--ui-fg-muted)]">
         Skills
       </legend>
 
@@ -90,13 +89,13 @@ function SkillPicker({
           {selectedSkills.map((skill) => (
             <span
               key={skill.id}
-              className="flex items-center gap-1.5 rounded-full border border-[var(--color-accent)]/40 bg-[var(--color-accent)]/10 px-2.5 py-1 text-xs text-[var(--color-accent)]"
+              className="flex items-center gap-1.5 rounded-full border border-[var(--ui-accent)]/40 bg-[var(--ui-accent)]/10 px-2.5 py-1 text-xs text-[var(--ui-accent)]"
             >
               <BookOpen className="h-3 w-3" />
               {skill.name}
               <button
                 onClick={() => remove(skill.id)}
-                className="ml-0.5 rounded-full p-0.5 hover:bg-[var(--color-accent)]/20"
+                className="ml-0.5 rounded-full p-0.5 hover:bg-[var(--ui-accent)]/20"
               >
                 <X className="h-3 w-3" />
               </button>
@@ -110,7 +109,7 @@ function SkillPicker({
         <button
           type="button"
           onClick={() => setOpen(!open)}
-          className="flex w-full items-center justify-between rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-2 text-sm text-[var(--color-text-muted)] hover:border-[var(--color-border-hover)]"
+          className="flex w-full items-center justify-between rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] px-3 py-2 text-sm text-[var(--ui-fg-muted)] hover:border-[var(--ui-border-hover)]"
         >
           <span className="flex items-center gap-2">
             <Plus className="h-3.5 w-3.5" />
@@ -122,7 +121,7 @@ function SkillPicker({
         </button>
 
         {open && skills.length > 0 && (
-          <div className="absolute z-50 mt-1 max-h-64 w-full overflow-auto rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] py-1 shadow-lg">
+          <div className="absolute z-50 mt-1 max-h-64 w-full overflow-auto rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] py-1 shadow-lg">
             {skills.map((skill) => {
               const selected = selectedIds.has(skill.id);
               return (
@@ -132,8 +131,8 @@ function SkillPicker({
                   onClick={() => toggle(skill.id)}
                   className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm transition-colors ${
                     selected
-                      ? "bg-[var(--color-accent)]/10 text-[var(--color-accent)]"
-                      : "text-[var(--color-text)] hover:bg-[var(--color-bg-secondary)]"
+                      ? "bg-[var(--ui-accent)]/10 text-[var(--ui-accent)]"
+                      : "text-[var(--ui-fg)] hover:bg-[var(--ui-bg-elev)]"
                   }`}
                 >
                   <div className="flex h-4 w-4 shrink-0 items-center justify-center">
@@ -146,7 +145,7 @@ function SkillPicker({
                   <div className="min-w-0 flex-1">
                     <div className="truncate">{skill.name}</div>
                     {skill.relativePath !== skill.name && (
-                      <div className="truncate text-[10px] text-[var(--color-text-muted)]">
+                      <div className="truncate text-[10px] text-[var(--ui-fg-muted)]">
                         {skill.relativePath}
                       </div>
                     )}
@@ -159,7 +158,7 @@ function SkillPicker({
       </div>
 
       {selectedIds.size > 0 && (
-        <p className="text-[10px] text-[var(--color-text-muted)]">
+        <p className="text-[10px] text-[var(--ui-fg-muted)]">
           Skill instructions will be injected into the prompt automatically.
         </p>
       )}
@@ -369,6 +368,8 @@ export function RunConfigPage() {
 
   const currentAdapter = adapters.find((a) => a.id === providerId);
   const providerRequiresKey = currentAdapter?.requiresApiKey ?? false;
+  const adapterUsesBaseUrl = currentAdapter?.defaultBaseUrl !== undefined;
+  const cliMissing = providerId === "claude-cli" && modelId === "__not_installed__";
 
   const pickFiles = async () => {
     const selected = await open({ multiple: true, directory: false });
@@ -468,7 +469,7 @@ export function RunConfigPage() {
     return (
       <div className="absolute inset-0 flex items-center justify-center">
         <div className="text-center">
-          <p className="text-sm text-[var(--color-text-muted)]">
+          <p className="text-sm text-[var(--ui-fg-muted)]">
             Select a workspace first to configure a run.
           </p>
         </div>
@@ -479,20 +480,20 @@ export function RunConfigPage() {
   return (
     <div className="absolute inset-0 flex flex-col">
       {/* Sticky launch bar */}
-      <div className="shrink-0 border-b border-[var(--color-border)] bg-[var(--color-bg-primary)] px-6 py-3">
+      <div className="shrink-0 border-b border-[var(--ui-border)] bg-[var(--ui-bg)] px-6 py-3">
         <div className="mx-auto flex max-w-2xl items-center justify-between">
           <div>
-            <h1 className="text-lg font-semibold text-[var(--color-text)]">
+            <h1 className="text-lg font-semibold text-[var(--ui-fg)]">
               Configure Run
             </h1>
-            <p className="text-xs text-[var(--color-text-muted)]">
+            <p className="text-xs text-[var(--ui-fg-muted)]">
               Workspace: {activeWorkspace.name}
             </p>
           </div>
           <button
             onClick={handleLaunch}
-            disabled={launching || (!prompt.trim() && selectedSkillIds.size === 0)}
-            className="flex items-center gap-2 rounded bg-[var(--color-accent)] px-5 py-2.5 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
+            disabled={launching || cliMissing || (!prompt.trim() && selectedSkillIds.size === 0)}
+            className="flex items-center gap-2 rounded bg-[var(--ui-accent)] px-5 py-2.5 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
           >
             {launching ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -508,14 +509,14 @@ export function RunConfigPage() {
         <div className="mx-auto flex max-w-2xl flex-col gap-6 p-6">
 
           {(error || vaultError) && (
-            <div className="rounded bg-[var(--color-error)]/10 px-3 py-2 text-sm text-[var(--color-error)]">
+            <div className="rounded bg-[var(--ui-error)]/10 px-3 py-2 text-sm text-[var(--ui-error)]">
               {error || vaultError}
             </div>
           )}
 
           {/* Run Label */}
           <fieldset className="space-y-2">
-            <legend className="text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
+            <legend className="text-xs font-medium uppercase tracking-wide text-[var(--ui-fg-muted)]">
               Label
             </legend>
             <input
@@ -523,20 +524,20 @@ export function RunConfigPage() {
               value={label}
               onChange={(e) => setLabel(e.target.value)}
               placeholder="e.g. Numerai pipeline v2, baseline comparison..."
-              className="w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-2 text-sm outline-none placeholder:text-[var(--color-text-muted)]/50 focus:border-[var(--color-accent)]"
+              className="w-full rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--ui-fg-muted)]/50 focus:border-[var(--ui-accent)]"
             />
           </fieldset>
 
           {/* Provider + Model */}
           <fieldset className="space-y-3">
-            <legend className="text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
+            <legend className="text-xs font-medium uppercase tracking-wide text-[var(--ui-fg-muted)]">
               Provider & Model
             </legend>
             <div className="flex gap-3">
               <select
                 value={providerId}
                 onChange={(e) => setProviderId(e.target.value)}
-                className="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-2 text-sm outline-none focus:border-[var(--color-accent)]"
+                className="flex-1 rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--ui-accent)]"
               >
                 {!providerId && <option value="">Select provider…</option>}
                 {adapters.map((a) => (
@@ -548,7 +549,7 @@ export function RunConfigPage() {
               <select
                 value={modelId}
                 onChange={(e) => setModelId(e.target.value)}
-                className="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-2 text-sm outline-none focus:border-[var(--color-accent)]"
+                className="flex-1 rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--ui-accent)]"
               >
                 {loadingModels && <option value="">Loading models…</option>}
                 {!loadingModels && models.length === 0 && (
@@ -561,57 +562,71 @@ export function RunConfigPage() {
                 ))}
               </select>
             </div>
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                value={baseUrl}
-                onChange={(e) => setBaseUrl(e.target.value)}
-                placeholder={currentAdapter?.defaultBaseUrl ?? "Custom endpoint URL"}
-                className="w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-1.5 text-xs font-mono outline-none focus:border-[var(--color-accent)] text-[var(--color-text)] placeholder:text-[var(--color-text-muted)]/50"
-              />
-              {committedBaseUrl ? (
-                <button
-                  type="button"
-                  onClick={disconnectEndpoint}
-                  className="shrink-0 rounded border border-[var(--color-error)]/40 px-3 py-1.5 text-xs font-medium text-[var(--color-error)] hover:bg-[var(--color-error)]/10"
-                >
-                  Reset
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={connectEndpoint}
-                  disabled={!baseUrl.trim() || loadingModels}
-                  className="shrink-0 rounded bg-[var(--color-accent)] px-3 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-40"
-                >
-                  {loadingModels ? "…" : "Connect"}
-                </button>
-              )}
-            </div>
+            {adapterUsesBaseUrl && (
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={baseUrl}
+                  onChange={(e) => setBaseUrl(e.target.value)}
+                  placeholder={currentAdapter?.defaultBaseUrl ?? "Custom endpoint URL"}
+                  className="w-full rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] px-3 py-1.5 text-xs font-mono outline-none focus:border-[var(--ui-accent)] text-[var(--ui-fg)] placeholder:text-[var(--ui-fg-muted)]/50"
+                />
+                {committedBaseUrl ? (
+                  <button
+                    type="button"
+                    onClick={disconnectEndpoint}
+                    className="shrink-0 rounded border border-[var(--ui-error)]/40 px-3 py-1.5 text-xs font-medium text-[var(--ui-error)] hover:bg-[var(--ui-error)]/10"
+                  >
+                    Reset
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={connectEndpoint}
+                    disabled={!baseUrl.trim() || loadingModels}
+                    className="shrink-0 rounded bg-[var(--ui-accent)] px-3 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-40"
+                  >
+                    {loadingModels ? "…" : "Connect"}
+                  </button>
+                )}
+              </div>
+            )}
+            {providerId === "claude-cli" && !cliMissing && (
+              <p className="rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] px-3 py-2 text-xs text-[var(--ui-fg-muted)]">
+                Uses your Claude Max subscription via the local <code className="font-mono">claude</code> CLI.
+                All tool permissions are auto-accepted (<code className="font-mono">--permission-mode bypassPermissions</code>) so the run never blocks on a prompt.
+                MCP servers configured here are ignored — the CLI uses its own from <code className="font-mono">~/.claude/settings.json</code>.
+              </p>
+            )}
+            {cliMissing && (
+              <p className="rounded border border-[var(--ui-error)]/40 bg-[var(--ui-error)]/5 px-3 py-2 text-xs text-[var(--ui-error)]">
+                Claude CLI not installed. Install from <a href="https://claude.com/code" target="_blank" rel="noopener noreferrer" className="underline">claude.com/code</a> and reload.
+              </p>
+            )}
           </fieldset>
 
           {/* API Key */}
           {providerRequiresKey && (
             <fieldset className="space-y-2">
-              <legend className="text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
+              <legend className="text-xs font-medium uppercase tracking-wide text-[var(--ui-fg-muted)]">
                 API Key (from Vault)
               </legend>
               {!vaultStatus?.unlocked ? (
-                <p className="text-sm text-[var(--color-text-muted)]">
+                <p className="text-sm text-[var(--ui-fg-muted)]">
                   Vault is locked.{" "}
                   <button
                     onClick={() => navigate("/settings")}
-                    className="text-[var(--color-accent)] underline"
+                    className="text-[var(--ui-accent)] underline"
                   >
                     Unlock in Settings
                   </button>
                 </p>
               ) : secrets.length === 0 ? (
-                <p className="text-sm text-[var(--color-text-muted)]">
+                <p className="text-sm text-[var(--ui-fg-muted)]">
                   No secrets stored.{" "}
                   <button
                     onClick={() => navigate("/settings")}
-                    className="text-[var(--color-accent)] underline"
+                    className="text-[var(--ui-accent)] underline"
                   >
                     Add one in Settings
                   </button>
@@ -620,7 +635,7 @@ export function RunConfigPage() {
                 <select
                   value={selectedSecretId}
                   onChange={(e) => setSelectedSecretId(e.target.value)}
-                  className="w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-2 text-sm outline-none focus:border-[var(--color-accent)]"
+                  className="w-full rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--ui-accent)]"
                 >
                   {secrets.map((s) => (
                     <option key={s.id} value={s.id}>
@@ -642,7 +657,7 @@ export function RunConfigPage() {
           {/* Tools (MCP Servers) */}
           {mcpServers.length > 0 && (
             <fieldset className="space-y-2">
-              <legend className="text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
+              <legend className="text-xs font-medium uppercase tracking-wide text-[var(--ui-fg-muted)]">
                 Tools (MCP Servers)
               </legend>
               <div className="flex flex-wrap gap-1.5">
@@ -660,8 +675,8 @@ export function RunConfigPage() {
                       }}
                       className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors ${
                         enabled
-                          ? "border-[var(--color-accent)]/40 bg-[var(--color-accent)]/10 text-[var(--color-accent)]"
-                          : "border-[var(--color-border)] text-[var(--color-text-muted)] opacity-60"
+                          ? "border-[var(--ui-accent)]/40 bg-[var(--ui-accent)]/10 text-[var(--ui-accent)]"
+                          : "border-[var(--ui-border)] text-[var(--ui-fg-muted)] opacity-60"
                       }`}
                     >
                       <Cpu className="h-3 w-3" />
@@ -673,7 +688,7 @@ export function RunConfigPage() {
                   );
                 })}
               </div>
-              <p className="text-[10px] text-[var(--color-text-muted)]">
+              <p className="text-[10px] text-[var(--ui-fg-muted)]">
                 Toggle which MCP servers provide tools for this run. Configure servers in Settings.
               </p>
             </fieldset>
@@ -681,21 +696,21 @@ export function RunConfigPage() {
 
           {/* Input Files */}
           <fieldset className="space-y-2">
-            <legend className="text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
+            <legend className="text-xs font-medium uppercase tracking-wide text-[var(--ui-fg-muted)]">
               Input Files
             </legend>
             <div className="flex gap-2">
               <button
                 type="button"
                 onClick={pickFiles}
-                className="flex items-center gap-1.5 rounded border border-[var(--color-border)] px-2.5 py-1 text-xs text-[var(--color-text-muted)] hover:border-[var(--color-accent)]/50 hover:text-[var(--color-text)]"
+                className="flex items-center gap-1.5 rounded border border-[var(--ui-border)] px-2.5 py-1 text-xs text-[var(--ui-fg-muted)] hover:border-[var(--ui-accent)]/50 hover:text-[var(--ui-fg)]"
               >
                 <FileInput className="h-3 w-3" /> Add Files
               </button>
               <button
                 type="button"
                 onClick={pickFolder}
-                className="flex items-center gap-1.5 rounded border border-[var(--color-border)] px-2.5 py-1 text-xs text-[var(--color-text-muted)] hover:border-[var(--color-accent)]/50 hover:text-[var(--color-text)]"
+                className="flex items-center gap-1.5 rounded border border-[var(--ui-border)] px-2.5 py-1 text-xs text-[var(--ui-fg-muted)] hover:border-[var(--ui-accent)]/50 hover:text-[var(--ui-fg)]"
               >
                 <FolderOpen className="h-3 w-3" /> Add Folder
               </button>
@@ -705,27 +720,27 @@ export function RunConfigPage() {
                 {inputFiles.map((f) => (
                   <div
                     key={f.path}
-                    className="flex items-center gap-2 rounded border border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-2.5 py-1.5 text-xs"
+                    className="flex items-center gap-2 rounded border border-[var(--ui-border)] bg-[var(--ui-bg-elev)] px-2.5 py-1.5 text-xs"
                   >
                     {f.isDirectory ? (
-                      <FolderOpen className="h-3 w-3 shrink-0 text-[var(--color-accent)]" />
+                      <FolderOpen className="h-3 w-3 shrink-0 text-[var(--ui-accent)]" />
                     ) : (
-                      <FileInput className="h-3 w-3 shrink-0 text-[var(--color-text-muted)]" />
+                      <FileInput className="h-3 w-3 shrink-0 text-[var(--ui-fg-muted)]" />
                     )}
-                    <span className="flex-1 truncate font-mono text-[var(--color-text)]">{f.path}</span>
+                    <span className="flex-1 truncate font-mono text-[var(--ui-fg)]">{f.path}</span>
                     <button
                       type="button"
                       onClick={() => removeInputFile(f.path)}
-                      className="text-[var(--color-text-muted)] hover:text-[var(--color-error)]"
+                      className="text-[var(--ui-fg-muted)] hover:text-[var(--ui-error)]"
                     >
                       <X className="h-3 w-3" />
                     </button>
                   </div>
                 ))}
-                <label className="flex cursor-pointer items-center gap-2 pt-1 text-xs text-[var(--color-text-muted)]">
+                <label className="flex cursor-pointer items-center gap-2 pt-1 text-xs text-[var(--ui-fg-muted)]">
                   <div
                     onClick={() => setInplace((v) => !v)}
-                    className={`relative h-4 w-7 rounded-full transition-colors ${inplace ? "bg-[var(--color-accent)]" : "bg-[var(--color-border)]"}`}
+                    className={`relative h-4 w-7 rounded-full transition-colors ${inplace ? "bg-[var(--ui-accent)]" : "bg-[var(--ui-border)]"}`}
                   >
                     <div className={`absolute top-0.5 h-3 w-3 rounded-full bg-white shadow transition-transform ${inplace ? "translate-x-3" : "translate-x-0.5"}`} />
                   </div>
@@ -738,7 +753,7 @@ export function RunConfigPage() {
 
           {/* Prompt */}
           <fieldset className="space-y-2">
-            <legend className="text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
+            <legend className="text-xs font-medium uppercase tracking-wide text-[var(--ui-fg-muted)]">
               Prompt
             </legend>
             <textarea
@@ -750,7 +765,7 @@ export function RunConfigPage() {
                   : "What should the agent do?"
               }
               rows={selectedSkillIds.size > 0 ? 3 : 6}
-              className="w-full resize-y rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-2 font-mono text-sm outline-none focus:border-[var(--color-accent)]"
+              className="w-full resize-y rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] px-3 py-2 font-mono text-sm outline-none focus:border-[var(--ui-accent)]"
             />
           </fieldset>
 
@@ -758,7 +773,7 @@ export function RunConfigPage() {
           <div>
             <button
               onClick={() => setShowAdvanced(!showAdvanced)}
-              className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+              className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-[var(--ui-fg-muted)] hover:text-[var(--ui-fg)]"
             >
               {showAdvanced ? (
                 <ChevronDown className="h-3 w-3" />
@@ -768,9 +783,9 @@ export function RunConfigPage() {
               Advanced Options
             </button>
             {showAdvanced && (
-              <div className="mt-3 space-y-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-4">
+              <div className="mt-3 space-y-3 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-bg-elev)] p-4">
                 <div>
-                  <label className="mb-1 block text-xs text-[var(--color-text-muted)]">
+                  <label className="mb-1 block text-xs text-[var(--ui-fg-muted)]">
                     System Prompt
                   </label>
                   <textarea
@@ -778,14 +793,14 @@ export function RunConfigPage() {
                     onChange={(e) => setSystemPrompt(e.target.value)}
                     placeholder="Optional system prompt to guide agent behavior"
                     rows={3}
-                    className="w-full resize-y rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-2 font-mono text-sm outline-none focus:border-[var(--color-accent)]"
+                    className="w-full resize-y rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] px-3 py-2 font-mono text-sm outline-none focus:border-[var(--ui-accent)]"
                   />
                 </div>
                 <div className="flex gap-4">
                   <div className="flex-1">
-                    <label className="mb-1 flex items-baseline justify-between text-xs text-[var(--color-text-muted)]">
+                    <label className="mb-1 flex items-baseline justify-between text-xs text-[var(--ui-fg-muted)]">
                       <span>Temperature</span>
-                      <span className="font-mono text-[var(--color-text)]">
+                      <span className="font-mono text-[var(--ui-fg)]">
                         {temperature.toFixed(1)}
                       </span>
                     </label>
@@ -796,15 +811,15 @@ export function RunConfigPage() {
                       step="0.1"
                       value={temperature}
                       onChange={(e) => setTemperature(parseFloat(e.target.value))}
-                      className="w-full accent-[var(--color-accent)]"
+                      className="w-full accent-[var(--ui-accent)]"
                     />
-                    <div className="mt-0.5 flex justify-between text-[10px] text-[var(--color-text-muted)]">
+                    <div className="mt-0.5 flex justify-between text-[10px] text-[var(--ui-fg-muted)]">
                       <span>Precise</span>
                       <span>Creative</span>
                     </div>
                   </div>
                   <div className="flex-1">
-                    <label className="mb-1 block text-xs text-[var(--color-text-muted)]">
+                    <label className="mb-1 block text-xs text-[var(--ui-fg-muted)]">
                       Max Tokens
                     </label>
                     <input
@@ -816,15 +831,15 @@ export function RunConfigPage() {
                         const v = parseInt(e.target.value);
                         if (!isNaN(v) && v > 0) setMaxTokens(Math.min(v, 200000));
                       }}
-                      className="w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-1.5 text-sm outline-none focus:border-[var(--color-accent)]"
+                      className="w-full rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] px-3 py-1.5 text-sm outline-none focus:border-[var(--ui-accent)]"
                     />
-                    <p className="mt-0.5 text-[10px] text-[var(--color-text-muted)]">
+                    <p className="mt-0.5 text-[10px] text-[var(--ui-fg-muted)]">
                       1 &ndash; 200,000
                     </p>
                   </div>
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs text-[var(--color-text-muted)]">
+                  <label className="mb-1 block text-xs text-[var(--ui-fg-muted)]">
                     Isolation Level
                   </label>
                   <select
@@ -832,7 +847,7 @@ export function RunConfigPage() {
                     onChange={(e) =>
                       setIsolation(e.target.value as IsolationLevel)
                     }
-                    className="w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-2 text-sm outline-none focus:border-[var(--color-accent)]"
+                    className="w-full rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--ui-accent)]"
                   >
                     <option value="process">
                       Process &mdash; lightweight, OS-level isolation

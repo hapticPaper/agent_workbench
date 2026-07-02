@@ -99,8 +99,8 @@ export function FileTreePanel({ rootPath }: FileTreePanelProps) {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex items-center justify-between border-b border-[var(--color-border)] px-3 py-2">
-        <span className="text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
+      <div className="flex items-center justify-between border-b border-[var(--ui-border)] px-3 py-2">
+        <span className="text-xs font-medium uppercase tracking-wide text-[var(--ui-fg-muted)]">
           Files
         </span>
         <div className="flex items-center gap-1.5">
@@ -110,7 +110,7 @@ export function FileTreePanel({ rootPath }: FileTreePanelProps) {
               setNewName("");
               setCreateError(null);
             }}
-            className="text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+            className="text-[var(--ui-fg-muted)] hover:text-[var(--ui-fg)]"
             title="New file"
           >
             <FilePlus className="h-3 w-3" />
@@ -121,7 +121,7 @@ export function FileTreePanel({ rootPath }: FileTreePanelProps) {
               setNewName("");
               setCreateError(null);
             }}
-            className="text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+            className="text-[var(--ui-fg-muted)] hover:text-[var(--ui-fg)]"
             title="New folder"
           >
             <FolderPlus className="h-3 w-3" />
@@ -129,7 +129,7 @@ export function FileTreePanel({ rootPath }: FileTreePanelProps) {
           <button
             onClick={loadTree}
             disabled={loading}
-            className="text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+            className="text-[var(--ui-fg-muted)] hover:text-[var(--ui-fg)]"
             title="Refresh"
           >
             <RefreshCw className={`h-3 w-3 ${loading ? "animate-spin" : ""}`} />
@@ -139,12 +139,12 @@ export function FileTreePanel({ rootPath }: FileTreePanelProps) {
 
       {/* Inline create form */}
       {creating && (
-        <div className="border-b border-[var(--color-border)] px-3 py-2">
+        <div className="border-b border-[var(--ui-border)] px-3 py-2">
           <div className="flex items-center gap-1.5">
             {creating === "file" ? (
-              <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-muted)]" />
+              <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--ui-fg-muted)]" />
             ) : (
-              <Folder className="h-3.5 w-3.5 shrink-0 text-[var(--color-accent)]" />
+              <Folder className="h-3.5 w-3.5 shrink-0 text-[var(--ui-accent)]" />
             )}
             <input
               ref={inputRef}
@@ -159,11 +159,11 @@ export function FileTreePanel({ rootPath }: FileTreePanelProps) {
                 }
               }}
               placeholder={creating === "file" ? "filename.md" : "folder-name"}
-              className="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-2 py-0.5 text-xs outline-none focus:border-[var(--color-accent)]"
+              className="flex-1 rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] px-2 py-0.5 text-xs outline-none focus:border-[var(--ui-accent)]"
             />
           </div>
           {createError && (
-            <p className="mt-1 text-[10px] text-[var(--color-error)]">{createError}</p>
+            <p className="mt-1 text-[10px] text-[var(--ui-error)]">{createError}</p>
           )}
         </div>
       )}
@@ -177,12 +177,12 @@ export function FileTreePanel({ rootPath }: FileTreePanelProps) {
         {tree.length === 0 ? (
           <div className="flex flex-col items-center gap-1.5 p-4 text-center">
             {loading ? (
-              <p className="text-xs text-[var(--color-text-muted)]">Loading files...</p>
+              <p className="text-xs text-[var(--ui-fg-muted)]">Loading files...</p>
             ) : (
               <>
-                <FileText size={20} strokeWidth={1} className="text-[var(--color-text-muted)] opacity-40" />
-                <p className="text-xs text-[var(--color-text-muted)]">This folder is empty</p>
-                <p className="text-[10px] text-[var(--color-text-muted)] opacity-60">
+                <FileText size={20} strokeWidth={1} className="text-[var(--ui-fg-muted)] opacity-40" />
+                <p className="text-xs text-[var(--ui-fg-muted)]">This folder is empty</p>
+                <p className="text-[10px] text-[var(--ui-fg-muted)] opacity-60">
                   Use the + buttons above to create files or folders
                 </p>
               </>
@@ -220,18 +220,18 @@ function DefaultSkillsSection({ skills }: { skills: EmbeddedSkill[] }) {
   };
 
   return (
-    <div className="border-b border-[var(--color-border)]">
+    <div className="border-b border-[var(--ui-border)]">
       <button
         onClick={() => setExpanded(!expanded)}
-        className="flex w-full items-center gap-1.5 px-2 py-1.5 text-left text-xs hover:bg-[var(--color-bg-primary)]"
+        className="flex w-full items-center gap-1.5 px-2 py-1.5 text-left text-xs hover:bg-[var(--ui-bg)]"
       >
         {expanded ? (
-          <ChevronDown className="h-3 w-3 shrink-0 text-[var(--color-text-muted)]" />
+          <ChevronDown className="h-3 w-3 shrink-0 text-[var(--ui-fg-muted)]" />
         ) : (
-          <ChevronRight className="h-3 w-3 shrink-0 text-[var(--color-text-muted)]" />
+          <ChevronRight className="h-3 w-3 shrink-0 text-[var(--ui-fg-muted)]" />
         )}
-        <BookOpen className="h-3.5 w-3.5 shrink-0 text-[var(--color-accent)]" />
-        <span className="text-xs font-medium text-[var(--color-text-muted)]">Default Skills</span>
+        <BookOpen className="h-3.5 w-3.5 shrink-0 text-[var(--ui-accent)]" />
+        <span className="text-xs font-medium text-[var(--ui-fg-muted)]">Default Skills</span>
       </button>
       {expanded && skills.map((skill) => {
         const isActive = activeFileId === `embedded://${skill.id}`;
@@ -240,12 +240,12 @@ function DefaultSkillsSection({ skills }: { skills: EmbeddedSkill[] }) {
             key={skill.id}
             onClick={() => handleOpen(skill)}
             style={{ paddingLeft: 24 }}
-            className={`flex w-full items-center gap-1.5 py-1 pr-3 text-left text-xs hover:bg-[var(--color-bg-primary)] ${
-              isActive ? "bg-[var(--color-accent)]/10 text-[var(--color-accent)]" : "text-[var(--color-text)]"
+            className={`flex w-full items-center gap-1.5 py-1 pr-3 text-left text-xs hover:bg-[var(--ui-list-hover)] ${
+              isActive ? "bg-[var(--ui-list-selected)] text-[var(--ui-list-selected-fg)]" : "text-[var(--ui-fg)]"
             }`}
           >
             <span className="w-3" />
-            <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-muted)]" />
+            <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--ui-fg-muted)]" />
             <span className="truncate">{skill.name}</span>
           </button>
         );
@@ -335,27 +335,27 @@ function TreeNode({
         onClick={handleClick}
         onContextMenu={handleContextMenu}
         style={{ paddingLeft }}
-        className={`flex w-full items-center gap-1.5 py-1 pr-3 text-left text-xs hover:bg-[var(--color-bg-primary)] ${
-          isActive ? "bg-[var(--color-accent)]/10 text-[var(--color-accent)]" : "text-[var(--color-text)]"
+        className={`flex w-full items-center gap-1.5 py-1 pr-3 text-left text-xs hover:bg-[var(--ui-list-hover)] ${
+          isActive ? "bg-[var(--ui-list-selected)] text-[var(--ui-list-selected-fg)]" : "text-[var(--ui-fg)]"
         }`}
       >
         {node.type === "directory" ? (
           <>
             {expanded ? (
-              <ChevronDown className="h-3 w-3 shrink-0 text-[var(--color-text-muted)]" />
+              <ChevronDown className="h-3 w-3 shrink-0 text-[var(--ui-fg-muted)]" />
             ) : (
-              <ChevronRight className="h-3 w-3 shrink-0 text-[var(--color-text-muted)]" />
+              <ChevronRight className="h-3 w-3 shrink-0 text-[var(--ui-fg-muted)]" />
             )}
             {expanded ? (
-              <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[var(--color-accent)]" />
+              <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[var(--ui-accent)]" />
             ) : (
-              <Folder className="h-3.5 w-3.5 shrink-0 text-[var(--color-accent)]" />
+              <Folder className="h-3.5 w-3.5 shrink-0 text-[var(--ui-accent)]" />
             )}
           </>
         ) : (
           <>
             <span className="w-3" />
-            <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-muted)]" />
+            <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--ui-fg-muted)]" />
           </>
         )}
         <span className="truncate">{node.name}</span>
@@ -370,14 +370,14 @@ function TreeNode({
           {/* Toggle buttons for file/folder */}
           <button
             onClick={() => setCreating("file")}
-            className={`shrink-0 rounded p-0.5 ${creating === "file" ? "text-[var(--color-accent)]" : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"}`}
+            className={`shrink-0 rounded p-0.5 ${creating === "file" ? "text-[var(--ui-accent)]" : "text-[var(--ui-fg-muted)] hover:text-[var(--ui-fg)]"}`}
             title="New file"
           >
             <FileText className="h-3 w-3" />
           </button>
           <button
             onClick={() => setCreating("folder")}
-            className={`shrink-0 rounded p-0.5 ${creating === "folder" ? "text-[var(--color-accent)]" : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"}`}
+            className={`shrink-0 rounded p-0.5 ${creating === "folder" ? "text-[var(--ui-accent)]" : "text-[var(--ui-fg-muted)] hover:text-[var(--ui-fg)]"}`}
             title="New folder"
           >
             <Folder className="h-3 w-3" />
@@ -395,7 +395,7 @@ function TreeNode({
               }
             }}
             placeholder={creating === "file" ? "filename.md" : "folder-name"}
-            className="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-2 py-0.5 text-xs outline-none focus:border-[var(--color-accent)]"
+            className="flex-1 rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] px-2 py-0.5 text-xs outline-none focus:border-[var(--ui-accent)]"
           />
         </div>
       )}

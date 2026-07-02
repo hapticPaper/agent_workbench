@@ -45,7 +45,7 @@ export interface GuardianRule {
 // ── Adapter output types (will be fully defined in Phase 4) ──────────
 
 export interface AdapterEvent {
-  type: "text" | "tool_call" | "tool_result" | "error" | "done";
+  type: "text" | "tool_call" | "tool_call_observed" | "tool_result" | "error" | "done";
   content?: string;
   /** True when content is model reasoning/thinking (e.g. Qwen reasoning_content). */
   reasoning?: boolean;

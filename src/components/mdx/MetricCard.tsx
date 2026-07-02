@@ -38,22 +38,22 @@ export function MetricCard({
       : value;
 
   return (
-    <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-4">
-      <p className="text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
+    <div className="rounded-lg border border-[var(--content-surface-border)] bg-[var(--content-surface)] p-4">
+      <p className="text-xs font-medium uppercase tracking-wide text-[var(--content-fg-muted)]">
         {label}
       </p>
       <div className="mt-1 flex items-baseline gap-2">
-        <span className="text-2xl font-semibold tabular-nums text-[var(--color-text-primary)]">
+        <span className="text-2xl font-semibold tabular-nums text-[var(--content-fg)]">
           {formattedValue}
         </span>
         {trend && (
           <span
             className={`flex items-center gap-0.5 text-xs font-medium ${
               trendDirection === "up"
-                ? "text-[var(--color-success)]"
+                ? "text-[var(--content-success)]"
                 : trendDirection === "down"
-                  ? "text-[var(--color-error)]"
-                  : "text-[var(--color-text-muted)]"
+                  ? "text-[var(--content-error)]"
+                  : "text-[var(--content-fg-muted)]"
             }`}
           >
             {trendDirection === "up" && <TrendingUp className="h-3 w-3" />}
@@ -63,7 +63,7 @@ export function MetricCard({
         )}
       </div>
       {description && (
-        <p className="mt-1 text-xs text-[var(--color-text-muted)]">
+        <p className="mt-1 text-xs text-[var(--content-fg-muted)]">
           {description}
         </p>
       )}

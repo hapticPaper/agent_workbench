@@ -22,14 +22,18 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": null,
+      "assetProtocol": {
+        "enable": true,
+        "scope": ["**"]
+      }
     }
   },
   "bundle": {
     "active": true,
     "targets": "all",
     "resources": {
-      "../sidecar/dist/sidecar.js": "sidecar/sidecar.js"
+      "../sidecar/dist/sidecar": "sidecar/sidecar"
     },
     "icon": [
       "icons/32x32.png",

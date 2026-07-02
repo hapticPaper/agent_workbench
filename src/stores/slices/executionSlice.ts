@@ -38,7 +38,7 @@ export const createExecutionSlice: StateCreator<
   [],
   [],
   ExecutionSlice
-> = (set, get) => ({
+> = (set) => ({
   activeRuns: new Map(),
   savedRuns: [],
   rerunConfig: null,

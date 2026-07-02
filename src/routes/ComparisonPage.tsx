@@ -1,6 +1,11 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router";
-import { Group, Panel, Separator } from "react-resizable-panels";
+import {
+  Group,
+  Panel,
+  Separator,
+  usePanelRef,
+} from "react-resizable-panels";
 import { useAppStore } from "../stores/useAppStore";
 import { sidecarCall } from "../lib/sidecar";
 import { MdxViewer } from "../components/viewer/MdxViewer";
@@ -17,13 +22,20 @@ import {
   List,
   RefreshCw,
   Star,
+  Tag,
   Trophy,
   Zap,
   Shield,
   Clock,
   DollarSign,
   Loader2,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from "lucide-react";
+
+function runDisplayLabel(run: AgentRun): string {
+  return run.label?.trim() || run.config.modelId;
+}
 
 export function ComparisonPage() {
   const savedRuns = useAppStore((s) => s.savedRuns);
@@ -41,6 +53,15 @@ export function ComparisonPage() {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const savedRunsPanelRef = usePanelRef();
+  const [savedRunsCollapsed, setSavedRunsCollapsed] = useState(false);
+
+  const toggleSavedRunsPanel = () => {
+    const handle = savedRunsPanelRef.current;
+    if (!handle) return;
+    if (handle.isCollapsed()) handle.expand();
+    else handle.collapse();
+  };
 
   const loadRuns = useCallback(async () => {
     setLoading(true);
@@ -95,20 +116,31 @@ export function ComparisonPage() {
   return (
     <div className="absolute inset-0 flex flex-col overflow-hidden">
       {error && (
-        <div className="bg-[var(--color-error)]/10 px-3 py-1.5 text-xs text-[var(--color-error)]">
+        <div className="bg-[var(--ui-error)]/10 px-3 py-1.5 text-xs text-[var(--ui-error)]">
           {error}
         </div>
       )}
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-[var(--color-border)] px-4 py-2">
+      <div className="flex items-center justify-between border-b border-[var(--ui-border)] px-4 py-2">
         <div className="flex items-center gap-3">
-          <h2 className="text-sm font-medium text-[var(--color-text)]">
+          <button
+            onClick={toggleSavedRunsPanel}
+            className="text-[var(--ui-fg-muted)] hover:text-[var(--ui-fg)]"
+            title={savedRunsCollapsed ? "Show saved runs" : "Hide saved runs"}
+          >
+            {savedRunsCollapsed ? (
+              <PanelLeftOpen className="h-4 w-4" />
+            ) : (
+              <PanelLeftClose className="h-4 w-4" />
+            )}
+          </button>
+          <h2 className="text-sm font-medium text-[var(--ui-fg)]">
             Compare Runs
           </h2>
           <button
             onClick={loadRuns}
             disabled={loading}
-            className="text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+            className="text-[var(--ui-fg-muted)] hover:text-[var(--ui-fg)]"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
           </button>
@@ -116,15 +148,15 @@ export function ComparisonPage() {
 
         <div className="flex items-center gap-2">
           {comparisonData && (
-            <div className="flex items-center gap-1 rounded border border-[var(--color-border)] p-0.5">
+            <div className="flex items-center gap-1 rounded border border-[var(--ui-border)] p-0.5">
               {viewModes.map(({ id, label, icon: Icon }) => (
                 <button
                   key={id}
                   onClick={() => setViewMode(id)}
                   className={`flex items-center gap-1 rounded px-2 py-1 text-xs ${
                     viewMode === id
-                      ? "bg-[var(--color-accent)]/10 text-[var(--color-accent)]"
-                      : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+                      ? "bg-[var(--ui-accent)]/10 text-[var(--ui-accent)]"
+                      : "text-[var(--ui-fg-muted)] hover:text-[var(--ui-fg)]"
                   }`}
                 >
                   <Icon className="h-3 w-3" />
@@ -137,7 +169,7 @@ export function ComparisonPage() {
           <button
             onClick={compareSelected}
             disabled={selectedRunIds.length < 2 || comparisonLoading}
-            className="flex items-center gap-1.5 rounded bg-[var(--color-accent)] px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+            className="flex items-center gap-1.5 rounded bg-[var(--ui-accent)] px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
           >
             {comparisonLoading ? (
               <Loader2 className="h-3 w-3 animate-spin" />
@@ -154,25 +186,41 @@ export function ComparisonPage() {
         className="min-h-0 flex-1"
       >
         {/* Run selector sidebar */}
-        <Panel id="runSelector" defaultSize="25%" minSize="15%" maxSize="35%">
+        <Panel
+          id="runSelector"
+          panelRef={savedRunsPanelRef}
+          defaultSize="25%"
+          minSize="15%"
+          maxSize="35%"
+          collapsible
+          collapsedSize={0}
+          onResize={(size) => setSavedRunsCollapsed(size.asPercentage < 1)}
+        >
           <div className="flex h-full flex-col">
-            <div className="border-b border-[var(--color-border)] px-3 py-2">
-              <span className="text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
+            <div className="flex items-center justify-between border-b border-[var(--ui-border)] px-3 py-2">
+              <span className="text-xs font-medium uppercase tracking-wide text-[var(--ui-fg-muted)]">
                 Saved Runs ({savedRuns.length})
               </span>
+              <button
+                onClick={toggleSavedRunsPanel}
+                className="text-[var(--ui-fg-muted)] hover:text-[var(--ui-fg)]"
+                title="Hide saved runs"
+              >
+                <PanelLeftClose className="h-3 w-3" />
+              </button>
             </div>
             <div className="flex-1 overflow-auto">
               {savedRuns.length === 0 ? (
                 <div className="flex flex-col items-center gap-2 p-4 text-center">
                   {loading ? (
-                    <p className="text-xs text-[var(--color-text-muted)]">Loading runs...</p>
+                    <p className="text-xs text-[var(--ui-fg-muted)]">Loading runs...</p>
                   ) : (
                     <>
-                      <BarChart3 size={24} strokeWidth={1} className="text-[var(--color-text-muted)] opacity-30" />
-                      <p className="text-xs text-[var(--color-text-muted)]">No completed runs yet</p>
+                      <BarChart3 size={24} strokeWidth={1} className="text-[var(--ui-fg-muted)] opacity-30" />
+                      <p className="text-xs text-[var(--ui-fg-muted)]">No completed runs yet</p>
                       <button
                         onClick={() => navigate("/run")}
-                        className="mt-1 rounded border border-[var(--color-border)] px-3 py-1 text-xs text-[var(--color-text-muted)] hover:border-[var(--color-accent)] hover:text-[var(--color-text)]"
+                        className="mt-1 rounded border border-[var(--ui-border)] px-3 py-1 text-xs text-[var(--ui-fg-muted)] hover:border-[var(--ui-accent)] hover:text-[var(--ui-fg)]"
                       >
                         Configure a run
                       </button>
@@ -193,14 +241,14 @@ export function ComparisonPage() {
           </div>
         </Panel>
 
-        <Separator className="w-1.5 cursor-col-resize bg-[var(--color-border)] transition-colors hover:bg-[var(--color-accent)]" />
+        <Separator className="w-1.5 cursor-col-resize bg-[var(--ui-border)] transition-colors hover:bg-[var(--ui-accent)]" />
 
         {/* Comparison content */}
         <Panel id="comparisonContent" defaultSize="75%" minSize="50%">
           {comparisonData ? (
             <ComparisonContent data={comparisonData} viewMode={viewMode} />
           ) : (
-            <div className="flex h-full items-center justify-center text-[var(--color-text-muted)]">
+            <div className="flex h-full items-center justify-center text-[var(--ui-fg-muted)]">
               <div className="text-center">
                 <GitCompare className="mx-auto mb-3 h-8 w-8 opacity-30" />
                 <p className="text-sm">Select 2+ runs and click Compare</p>
@@ -230,24 +278,38 @@ function RunCard({
     minute: "2-digit",
   });
 
+  // Foreground inside a selected row inherits from list.activeSelectionForeground
+  // (--ui-list-selected-fg) so high-contrast themes (Slack: blue selection +
+  // white fg) read correctly. Unselected rows fall back to --ui-fg.
+  const fg = selected ? "var(--ui-list-selected-fg)" : "var(--ui-fg)";
+  const fgMuted = selected
+    ? "color-mix(in srgb, var(--ui-list-selected-fg) 70%, transparent)"
+    : "var(--ui-fg-muted)";
+
   return (
     <button
       onClick={onToggle}
-      className={`flex w-full items-start gap-2 border-b border-[var(--color-border)] p-3 text-left text-xs ${
-        selected
-          ? "bg-[var(--color-accent)]/10"
-          : "hover:bg-[var(--color-bg-primary)]"
+      style={{
+        background: selected ? "var(--ui-list-selected)" : undefined,
+        color: fg,
+      }}
+      className={`flex w-full items-start gap-2 border-b border-[var(--ui-border)] p-3 text-left text-xs ${
+        selected ? "" : "hover:bg-[var(--ui-list-hover)]"
       }`}
     >
       <div
         className={`mt-0.5 h-3.5 w-3.5 shrink-0 rounded border ${
           selected
-            ? "border-[var(--color-accent)] bg-[var(--color-accent)]"
-            : "border-[var(--color-border)]"
+            ? "border-[var(--ui-list-selected-fg)] bg-[var(--ui-list-selected-fg)]"
+            : "border-[var(--ui-border)]"
         }`}
       >
         {selected && (
-          <svg viewBox="0 0 14 14" className="h-full w-full text-white">
+          <svg
+            viewBox="0 0 14 14"
+            className="h-full w-full"
+            style={{ color: "var(--ui-list-selected)" }}
+          >
             <path
               d="M3 7l3 3 5-5"
               stroke="currentColor"
@@ -258,12 +320,24 @@ function RunCard({
         )}
       </div>
       <div className="min-w-0 flex-1">
-        <div className="flex items-center justify-between">
-          <span className="font-medium text-[var(--color-text)]">
-            {run.config.modelId.split("-").slice(0, 2).join(" ")}
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex min-w-0 items-center gap-1 font-medium" style={{ color: fg }}>
+            {run.label?.trim() ? (
+              <>
+                <Tag
+                  className="h-2.5 w-2.5 shrink-0"
+                  style={{ color: selected ? fg : "var(--ui-accent)" }}
+                />
+                <span className="truncate">{run.label}</span>
+              </>
+            ) : (
+              <span className="truncate">
+                {run.config.modelId.split("-").slice(0, 2).join(" ")}
+              </span>
+            )}
           </span>
           <span
-            className={`rounded px-1.5 py-0.5 text-[10px] ${
+            className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] ${
               run.status === "completed"
                 ? "bg-green-500/10 text-green-400"
                 : run.status === "failed"
@@ -274,10 +348,10 @@ function RunCard({
             {run.status}
           </span>
         </div>
-        <p className="mt-0.5 truncate text-[var(--color-text-muted)]">
+        <p className="mt-0.5 truncate" style={{ color: fgMuted }}>
           {run.config.prompt.slice(0, 60)}
         </p>
-        <div className="mt-1 flex items-center gap-2 text-[10px] text-[var(--color-text-muted)]">
+        <div className="mt-1 flex items-center gap-2 text-[10px]" style={{ color: fgMuted }}>
           <span>{timeStr}</span>
           <span>${run.metrics.estimatedCostUsd.toFixed(4)}</span>
           <span>{(run.metrics.wallTimeMs / 1000).toFixed(1)}s</span>
@@ -313,26 +387,55 @@ function ComparisonContent({
 }
 
 function RenderedView({ runs }: { runs: AgentRun[] }) {
+  const defaultSize = `${(100 / runs.length).toFixed(2)}%`;
   return (
-    <div className="flex h-full">
+    <Group orientation="horizontal" className="h-full">
       {runs.map((run, i) => (
-        <div
+        <RunColumn
           key={run.id}
-          className={`flex flex-1 flex-col ${
-            i < runs.length - 1 ? "border-r border-[var(--color-border)]" : ""
-          }`}
+          panelId={`rendered-${run.id}`}
+          defaultSize={defaultSize}
+          showSeparatorAfter={i < runs.length - 1}
         >
-          <div className="border-b border-[var(--color-border)] px-3 py-2">
-            <span className="text-xs font-medium text-[var(--color-text)]">
-              {run.config.modelId}
-            </span>
+          <div className="border-b border-[var(--ui-border)] px-3 py-2">
+            <div className="text-xs font-medium text-[var(--ui-fg)]">
+              {runDisplayLabel(run)}
+            </div>
+            {run.label?.trim() && (
+              <div className="text-[10px] text-[var(--ui-fg-muted)]">
+                {run.config.modelId}
+              </div>
+            )}
           </div>
           <div className="flex-1 overflow-auto">
             <MdxViewer source={run.output.raw} />
           </div>
-        </div>
+        </RunColumn>
       ))}
-    </div>
+    </Group>
+  );
+}
+
+function RunColumn({
+  panelId,
+  defaultSize,
+  showSeparatorAfter,
+  children,
+}: {
+  panelId: string;
+  defaultSize: string;
+  showSeparatorAfter: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <>
+      <Panel id={panelId} defaultSize={defaultSize} minSize="10%">
+        <div className="flex h-full flex-col">{children}</div>
+      </Panel>
+      {showSeparatorAfter && (
+        <Separator className="w-1.5 cursor-col-resize bg-[var(--ui-border)] transition-colors hover:bg-[var(--ui-accent)]" />
+      )}
+    </>
   );
 }
 
@@ -345,7 +448,7 @@ function DiffView({
 }) {
   if (runs.length < 2) {
     return (
-      <div className="flex h-full items-center justify-center text-sm text-[var(--color-text-muted)]">
+      <div className="flex h-full items-center justify-center text-sm text-[var(--ui-fg-muted)]">
         Need at least 2 runs for diff
       </div>
     );
@@ -356,7 +459,7 @@ function DiffView({
 
   if (!diff) {
     return (
-      <div className="flex h-full items-center justify-center text-sm text-[var(--color-text-muted)]">
+      <div className="flex h-full items-center justify-center text-sm text-[var(--ui-fg-muted)]">
         No diff data available
       </div>
     );
@@ -364,10 +467,10 @@ function DiffView({
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex items-center gap-4 border-b border-[var(--color-border)] px-4 py-2 text-xs">
+      <div className="flex items-center gap-4 border-b border-[var(--ui-border)] px-4 py-2 text-xs">
         <span className="text-green-400">+{diff.stats.added} added</span>
         <span className="text-red-400">-{diff.stats.removed} removed</span>
-        <span className="text-[var(--color-text-muted)]">
+        <span className="text-[var(--ui-fg-muted)]">
           {diff.stats.unchanged} unchanged
         </span>
       </div>
@@ -382,7 +485,7 @@ function DiffView({
                     ? "bg-green-500/10 text-green-300"
                     : change.type === "remove"
                       ? "bg-red-500/10 text-red-300"
-                      : "text-[var(--color-text-muted)]"
+                      : "text-[var(--ui-fg-muted)]"
                 }`}
               >
                 <span className="mr-3 inline-block w-4 select-none opacity-50">
@@ -399,25 +502,26 @@ function DiffView({
 }
 
 function TracesView({ runs }: { runs: AgentRun[] }) {
+  const defaultSize = `${(100 / runs.length).toFixed(2)}%`;
   return (
-    <div className="flex h-full">
+    <Group orientation="horizontal" className="h-full">
       {runs.map((run, i) => (
-        <div
+        <RunColumn
           key={run.id}
-          className={`flex flex-1 flex-col ${
-            i < runs.length - 1 ? "border-r border-[var(--color-border)]" : ""
-          }`}
+          panelId={`traces-${run.id}`}
+          defaultSize={defaultSize}
+          showSeparatorAfter={i < runs.length - 1}
         >
-          <div className="border-b border-[var(--color-border)] px-3 py-2">
-            <span className="text-xs font-medium text-[var(--color-text)]">
-              {run.config.modelId} — {run.trace.length} events
+          <div className="border-b border-[var(--ui-border)] px-3 py-2">
+            <span className="text-xs font-medium text-[var(--ui-fg)]">
+              {runDisplayLabel(run)} — {run.trace.length} events
             </span>
           </div>
           <div className="flex-1 overflow-auto p-2">
             {run.trace.map((event) => (
               <div
                 key={event.id}
-                className="mb-1 rounded border border-[var(--color-border)] p-2 text-xs"
+                className="mb-1 rounded border border-[var(--ui-border)] p-2 text-xs"
               >
                 <div className="flex items-center justify-between">
                   <span
@@ -425,18 +529,18 @@ function TracesView({ runs }: { runs: AgentRun[] }) {
                       event.type === "error"
                         ? "text-red-400"
                         : event.type === "tool_call"
-                          ? "text-[var(--color-accent)]"
-                          : "text-[var(--color-text)]"
+                          ? "text-[var(--ui-accent)]"
+                          : "text-[var(--ui-fg)]"
                     }`}
                   >
                     {event.type === "tool_call" ? event.name : event.type}
                   </span>
-                  <span className="text-[var(--color-text-muted)]">
+                  <span className="text-[var(--ui-fg-muted)]">
                     {new Date(event.timestamp).toLocaleTimeString()}
                   </span>
                 </div>
                 {event.output != null && (
-                  <pre className="mt-1 max-h-20 overflow-hidden truncate text-[var(--color-text-muted)]">
+                  <pre className="mt-1 max-h-20 overflow-hidden truncate text-[var(--ui-fg-muted)]">
                     {typeof event.output === "string"
                       ? (event.output as string).slice(0, 200)
                       : JSON.stringify(event.output).slice(0, 200)}
@@ -445,9 +549,9 @@ function TracesView({ runs }: { runs: AgentRun[] }) {
               </div>
             ))}
           </div>
-        </div>
+        </RunColumn>
       ))}
-    </div>
+    </Group>
   );
 }
 
@@ -464,7 +568,7 @@ function MetricsView({ data }: { data: ComparisonData }) {
   const getModelLabel = (runId: string | null) => {
     if (!runId) return "—";
     const run = data.runs.find((r) => r.id === runId);
-    return run?.config.modelId ?? runId.slice(0, 8);
+    return run ? runDisplayLabel(run) : runId.slice(0, 8);
   };
 
   return (
@@ -473,15 +577,15 @@ function MetricsView({ data }: { data: ComparisonData }) {
         {summaryItems.map(({ label, runId, icon: Icon }) => (
           <div
             key={label}
-            className="rounded border border-[var(--color-border)] p-3"
+            className="rounded border border-[var(--ui-border)] p-3"
           >
-            <div className="flex items-center gap-1.5 text-xs text-[var(--color-text-muted)]">
+            <div className="flex items-center gap-1.5 text-xs text-[var(--ui-fg-muted)]">
               <Icon className="h-3 w-3" />
               {label}
             </div>
             <div className="mt-1 flex items-center gap-1">
               <Trophy className="h-3 w-3 text-yellow-400" />
-              <span className="text-sm font-medium text-[var(--color-text)]">
+              <span className="text-sm font-medium text-[var(--ui-fg)]">
                 {getModelLabel(runId)}
               </span>
             </div>
@@ -489,22 +593,23 @@ function MetricsView({ data }: { data: ComparisonData }) {
         ))}
       </div>
 
-      <div className="rounded border border-[var(--color-border)]">
+      <div className="rounded border border-[var(--ui-border)]">
         <table className="w-full text-xs">
           <thead>
-            <tr className="border-b border-[var(--color-border)] bg-[var(--color-bg-primary)]">
-              <th className="px-3 py-2 text-left font-medium text-[var(--color-text-muted)]">
+            <tr className="border-b border-[var(--ui-border)] bg-[var(--ui-bg)]">
+              <th className="px-3 py-2 text-left font-medium text-[var(--ui-fg-muted)]">
                 Metric
               </th>
               {data.runs.map((run) => (
                 <th
                   key={run.id}
-                  className="px-3 py-2 text-right font-medium text-[var(--color-text-muted)]"
+                  className="px-3 py-2 text-right font-medium text-[var(--ui-fg-muted)]"
+                  title={run.config.modelId}
                 >
-                  {run.config.modelId}
+                  {runDisplayLabel(run)}
                 </th>
               ))}
-              <th className="px-3 py-2 text-right font-medium text-[var(--color-text-muted)]">
+              <th className="px-3 py-2 text-right font-medium text-[var(--ui-fg-muted)]">
                 Delta
               </th>
             </tr>
@@ -515,9 +620,9 @@ function MetricsView({ data }: { data: ComparisonData }) {
               return (
                 <tr
                   key={delta.field}
-                  className="border-b border-[var(--color-border)]"
+                  className="border-b border-[var(--ui-border)]"
                 >
-                  <td className="px-3 py-2 text-[var(--color-text)]">
+                  <td className="px-3 py-2 text-[var(--ui-fg)]">
                     {delta.label}
                   </td>
                   {delta.values.map((v) => {
@@ -531,14 +636,14 @@ function MetricsView({ data }: { data: ComparisonData }) {
                         className={`px-3 py-2 text-right ${
                           isBest
                             ? "font-medium text-green-400"
-                            : "text-[var(--color-text)]"
+                            : "text-[var(--ui-fg)]"
                         }`}
                       >
                         {formatValue(delta.field, v.value)}
                       </td>
                     );
                   })}
-                  <td className="px-3 py-2 text-right text-[var(--color-text-muted)]">
+                  <td className="px-3 py-2 text-right text-[var(--ui-fg-muted)]">
                     {delta.deltaPercent !== null
                       ? `${delta.deltaPercent > 0 ? "+" : ""}${delta.deltaPercent.toFixed(1)}%`
                       : "—"}

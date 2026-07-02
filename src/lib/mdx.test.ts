@@ -12,6 +12,7 @@ const {
   escapeAmpersandsInJsx,
   fixBadgeSyntax,
   hoistNestedEdges,
+  padPairedJsxChildren,
 } = _internal;
 
 // ── splitIntoSegments ───────────────────────────────────────────────
@@ -334,6 +335,22 @@ line2" }]} />`;
     const result = fixMultilineStringsInJsx(input);
     expect(result).toContain("\\n");
   });
+
+  it("does not mangle newlines inside paired-tag children", () => {
+    // Apostrophe in children text must not start a "string" that escapes
+    // newlines across the following tags. Regression: newlines after the
+    // apostrophe were being turned into `\\n`, breaking everything up to
+    // the next self-closing tag.
+    const input = [
+      `<Callout type="info">`,
+      `Don't forget. This has multiple lines.`,
+      `</Callout>`,
+      ``,
+      `<MetricCard label="x" value={1} />`,
+    ].join("\n");
+    const result = fixMultilineStringsInJsx(input);
+    expect(result).toBe(input);
+  });
 });
 
 describe("escapeAmpersandsInJsx", () => {
@@ -575,5 +592,45 @@ describe("preprocessing pipeline with mdx fences", () => {
     const result = await compileMdx(source);
     expect(result.error).toBeNull();
     expect(result.Component).not.toBeNull();
+  });
+
+  it("compileMdx renders a paired-tag Callout with markdown children", async () => {
+    // Regression: the segment splitter hands `<Callout>...</Callout>` to
+    // evaluateMdx without blank lines around the children, which makes
+    // MDX parse the whole block as a paragraph and error out. The
+    // compiler retries with padding to produce a rendered component
+    // instead of falling back to raw pre.
+    const source = [
+      "# Title",
+      "",
+      '<Callout type="info" title="Top Story">',
+      "**Bold** content with an apostrophe 's and a long line of text.",
+      "</Callout>",
+      "",
+      "End.",
+    ].join("\n");
+
+    const result = await compileMdx(source);
+    expect(result.error).toBeNull();
+    expect(result.Component).not.toBeNull();
+  });
+});
+
+describe("padPairedJsxChildren", () => {
+  it("adds blank lines around children of paired tags", () => {
+    const input = '<Callout type="info">\n**hi**\n</Callout>';
+    expect(padPairedJsxChildren(input)).toBe(
+      '<Callout type="info">\n\n**hi**\n\n</Callout>',
+    );
+  });
+
+  it("leaves self-closing tags unchanged", () => {
+    const input = '<MetricCard label="x" value={1} />';
+    expect(padPairedJsxChildren(input)).toBe(input);
+  });
+
+  it("leaves already-padded children unchanged", () => {
+    const input = '<Callout>\n\n**hi**\n\n</Callout>';
+    expect(padPairedJsxChildren(input)).toBe(input);
   });
 });

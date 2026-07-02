@@ -1,29 +1,28 @@
 /**
- * CodeBlock — Shiki-powered syntax highlighting for MDX.
+ * CodeBlock — Shiki-powered syntax highlighting for MDX, fed by the
+ * active VSCode theme via ThemeProvider.
  *
- * Agents produce:
- *   <CodeBlock language="typescript" title="example.ts">
- *     const x = 42;
- *   </CodeBlock>
+ * Two roles:
+ *   1. Explicit `<CodeBlock language="ts" title="...">` from agents.
+ *   2. Default override for MDX-compiled fenced ```lang blocks (see
+ *      `MdxPre` — registered in components/mdx/index.ts).
  *
- * Also wired as the default `pre` / `code` override so fenced code blocks
- * (```ts ... ```) automatically get syntax highlighting.
+ * Chrome (border, header bar) uses --content-* tokens so the block
+ * sits in the rendered content without dragging in chrome theme.
+ * The code panel itself is painted by Shiki's theme — its background
+ * and foreground come from the user's chosen VSCode theme. The HTML
+ * returned by useShikiHtml is already DOMPurify-sanitized.
  */
 
-import { useState, useEffect, useRef } from "react";
-import { codeToHtml } from "shiki";
-import DOMPurify from "dompurify";
+import { useState, useRef } from "react";
 import { Copy, Check } from "lucide-react";
+import { useShikiHtml } from "../../lib/theme/useShikiHtml";
 
 interface CodeBlockProps {
-  /** Programming language (e.g. "typescript", "python", "json") */
   language?: string;
-  /** Optional title bar label */
   title?: string;
-  /** Code content — can be passed as children or as a `code` prop */
   children?: React.ReactNode;
   code?: string;
-  /** Show line numbers */
   lineNumbers?: boolean;
 }
 
@@ -31,6 +30,7 @@ function extractText(children: React.ReactNode): string {
   if (typeof children === "string") return children;
   if (Array.isArray(children)) return children.map(extractText).join("");
   if (children && typeof children === "object" && "props" in children) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return extractText((children as any).props.children);
   }
   return String(children ?? "");
@@ -41,30 +41,11 @@ export function CodeBlock({
   title,
   children,
   code,
-  lineNumbers = false,
 }: CodeBlockProps) {
   const raw = (code ?? extractText(children)).replace(/\n$/, "");
-  const [html, setHtml] = useState<string | null>(null);
+  const { html } = useShikiHtml(raw, language);
   const [copied, setCopied] = useState(false);
-  const timerRef = useRef<ReturnType<typeof setTimeout>>();
-
-  useEffect(() => {
-    let cancelled = false;
-    codeToHtml(raw, {
-      lang: language,
-      theme: "github-dark-default",
-    })
-      .then((result) => {
-        if (!cancelled) setHtml(DOMPurify.sanitize(result));
-      })
-      .catch(() => {
-        // Fallback: unsupported language
-        if (!cancelled) setHtml(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [raw, language]);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const handleCopy = () => {
     navigator.clipboard.writeText(raw);
@@ -73,21 +54,31 @@ export function CodeBlock({
     timerRef.current = setTimeout(() => setCopied(false), 2000);
   };
 
+  const showHeader = Boolean(title) || (language && language !== "text");
+
   return (
-    <div className="group my-3 overflow-hidden rounded-lg border border-[var(--color-border)] bg-[#0d1117]">
-      {/* Header bar */}
-      {(title || language !== "text") && (
-        <div className="flex items-center justify-between border-b border-[var(--color-border)] px-3 py-1.5">
-          <span className="text-[11px] font-medium text-[var(--color-text-muted)]">
-            {title ?? language}
-          </span>
+    <div
+      className="group my-3 overflow-hidden rounded-lg border"
+      style={{ borderColor: "var(--content-code-block-border)" }}
+    >
+      {showHeader && (
+        <div
+          className="flex items-center justify-between px-3 py-1.5 text-[11px]"
+          style={{
+            borderBottom: "1px solid var(--content-code-block-border)",
+            background: "var(--content-code-block-bg)",
+            color: "var(--content-fg-muted)",
+          }}
+        >
+          <span className="font-medium">{title ?? language}</span>
           <button
             onClick={handleCopy}
-            className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-[var(--color-text-muted)] opacity-0 transition-opacity hover:text-[var(--color-text-primary)] group-hover:opacity-100"
+            className="flex items-center gap-1 rounded px-1.5 py-0.5 opacity-0 transition-opacity group-hover:opacity-100"
+            style={{ color: "var(--content-fg-muted)" }}
           >
             {copied ? (
               <>
-                <Check className="h-3 w-3 text-[var(--color-success)]" />
+                <Check className="h-3 w-3" />
                 Copied
               </>
             ) : (
@@ -100,16 +91,20 @@ export function CodeBlock({
         </div>
       )}
 
-      {/* Code content */}
       {html ? (
         <div
-          className={`overflow-x-auto p-4 text-sm leading-relaxed [&_pre]:!bg-transparent [&_pre]:!m-0 [&_pre]:!p-0 ${
-            lineNumbers ? "[&_.line]:before:mr-4 [&_.line]:before:inline-block [&_.line]:before:w-4 [&_.line]:before:text-right [&_.line]:before:text-[var(--color-text-muted)] [&_.line]:before:content-[counter(line-number)] [&_pre]:counter-reset-[line-number] [&_.line]:counter-increment-[line-number]" : ""
-          }`}
+          className="overflow-x-auto text-sm leading-relaxed [&_pre]:!m-0 [&_pre]:!p-4"
+          // Pre-sanitized by useShikiHtml via DOMPurify before being returned.
           dangerouslySetInnerHTML={{ __html: html }}
         />
       ) : (
-        <pre className="overflow-x-auto p-4 text-sm leading-relaxed text-[var(--color-text-primary)]">
+        <pre
+          className="overflow-x-auto p-4 text-sm leading-relaxed"
+          style={{
+            background: "var(--content-code-block-bg)",
+            color: "var(--content-code-inline-fg)",
+          }}
+        >
           <code>{raw}</code>
         </pre>
       )}
@@ -119,10 +114,10 @@ export function CodeBlock({
 
 /**
  * MDX override for fenced code blocks.
- * Maps ```lang ... ``` → <CodeBlock language="lang">
+ * Maps ```lang ... ``` → <CodeBlock language="lang">.
  */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function MdxPre({ children, ...props }: any) {
-  // MDX compiles ```lang to <pre><code className="language-lang">
   if (
     children?.props?.className &&
     typeof children.props.children === "string"

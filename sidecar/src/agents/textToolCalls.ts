@@ -109,50 +109,14 @@ const jsonToolCallPattern: TextToolCallPattern = {
   },
 };
 
-// ── Pattern: bare JSON function calls ────────────────────────────────
-//
-// Models that don't use any wrapper, just emit raw JSON:
-//
-// {"function": "fetch", "arguments": {"url": "..."}}
-//
-// We look for JSON objects on their own line that have a function/name key.
-
-const bareJsonPattern: TextToolCallPattern = {
-  id: "bare-json",
-
-  extract(text: string): ExtractedCall[] {
-    const calls: ExtractedCall[] = [];
-
-    // Match JSON objects that appear on their own line(s)
-    const re = /^\s*(\{[\s\S]*?\})\s*$/gm;
-    let match: RegExpExecArray | null;
-
-    while ((match = re.exec(text)) !== null) {
-      try {
-        const parsed = JSON.parse(match[1]);
-        const name = parsed.function ?? parsed.name ?? parsed.tool;
-        if (name && typeof name === "string") {
-          calls.push({
-            name,
-            input: parsed.arguments ?? parsed.input ?? parsed.parameters ?? {},
-          });
-        }
-      } catch {
-        // Not valid JSON
-      }
-    }
-
-    return calls;
-  },
-};
-
 // ── Ordered pattern list ─────────────────────────────────────────────
 //
-// Patterns are tried in order. More specific patterns first so they
-// claim matches before looser patterns can misfire.
+// Patterns are tried in order. Only patterns with clear delimiters
+// (wrappers like <tool_call>) are included — a bare JSON pattern would
+// false-positive on any JSON the model legitimately emits (data props
+// in MDX components, example payloads, etc.).
 
 export const TEXT_TOOL_CALL_PATTERNS: TextToolCallPattern[] = [
   xmlToolCallPattern,
   jsonToolCallPattern,
-  bareJsonPattern,
 ];

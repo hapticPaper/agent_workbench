@@ -4,6 +4,7 @@
 
 import type { AgentAdapter, AdapterInfo } from "./adapter";
 import { AnthropicAdapter } from "./adapters/anthropic";
+import { ClaudeCliAdapter } from "./adapters/claudeCli";
 import { OpenAIAdapter } from "./adapters/openai";
 import { OllamaAdapter } from "./adapters/ollama";
 import { SlackAdapter } from "./adapters/slack";
@@ -26,6 +27,7 @@ export function listAdapters(): AdapterInfo[] {
 /** Register all built-in adapters. */
 export function registerBuiltinAdapters(): void {
   registerAdapter(new AnthropicAdapter());
+  registerAdapter(new ClaudeCliAdapter());
   registerAdapter(new OpenAIAdapter());
   registerAdapter(new OllamaAdapter());
   registerAdapter(new LMStudioAdapter());
