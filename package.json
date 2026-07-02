@@ -15,7 +15,8 @@
     "tauri:build": "tauri build --config src-tauri/tauri.bundle.conf.json",
     "lint": "eslint .",
     "preview": "vite preview",
-    "validate": "bun scripts/validate-mdx-pipeline.ts"
+    "validate": "bun scripts/validate-mdx-pipeline.ts",
+    "tauri:build:mac": "bun scripts/prepare-mcp-bundle.ts && tauri build --config src-tauri/tauri.bundle.macos.conf.json"
   },
   "dependencies": {
     "@mdx-js/mdx": "^3.1.1",
