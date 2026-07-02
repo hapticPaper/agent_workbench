@@ -67,7 +67,7 @@ export const createSettingsSlice: StateCreator<
   providers: [],
   secrets: [],
   preferences: {
-    uiThemeId: "atom-one",
+    uiThemeId: "indigo",
     uiThemeMode: "system",
     contentMode: "light",
     defaultIsolationLevel: "auto",

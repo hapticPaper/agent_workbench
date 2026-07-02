@@ -4,12 +4,28 @@
  * imported directly so they're resolved at build time.
  */
 import type { ThemeBundle, VSCodeTheme } from "./types";
+import indigoDark from "./themes/indigo-dark.json";
+import indigoLight from "./themes/indigo-light.json";
+import highContrastDark from "./themes/high-contrast-dark.json";
+import highContrastLight from "./themes/high-contrast-light.json";
 import atomOneDark from "./themes/atom-one-dark.json";
 import atomOneLight from "./themes/atom-one-light.json";
 import slackDark from "./themes/slack-dark.json";
 import slackLight from "./themes/slack-light.json";
 
 export const BUILTIN_THEMES: ThemeBundle[] = [
+  {
+    id: "indigo",
+    name: "Indigo Night",
+    light: indigoLight as VSCodeTheme,
+    dark: indigoDark as VSCodeTheme,
+  },
+  {
+    id: "high-contrast",
+    name: "High Contrast",
+    light: highContrastLight as VSCodeTheme,
+    dark: highContrastDark as VSCodeTheme,
+  },
   {
     id: "atom-one",
     name: "Atom One",
@@ -24,7 +40,7 @@ export const BUILTIN_THEMES: ThemeBundle[] = [
   },
 ];
 
-export const DEFAULT_THEME_ID = "atom-one";
+export const DEFAULT_THEME_ID = "indigo";
 
 export function getThemeBundle(id: string): ThemeBundle | undefined {
   return BUILTIN_THEMES.find((b) => b.id === id);
