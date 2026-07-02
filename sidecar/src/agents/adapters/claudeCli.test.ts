@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseNdjsonStream, translate } from "./claudeCli";
+import { parseNdjsonStream, translate, buildCliArgs } from "./claudeCli";
 
 function streamFromChunks(chunks: string[]): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
@@ -175,5 +175,127 @@ describe("translate", () => {
     });
     expect(out).toHaveLength(1);
     expect(out[0].toolCallId).toMatch(/^[0-9a-f-]{36}$/);
+  });
+});
+
+describe("buildCliArgs", () => {
+  const base = {
+    model: "default",
+    messages: [{ role: "user" as const, content: "do the thing" }],
+  };
+
+  it("builds base flags with the prompt as the last positional arg", () => {
+    const args = buildCliArgs({ ...base });
+    expect(args).toEqual([
+      "-p",
+      "--output-format", "stream-json",
+      "--verbose",
+      "--permission-mode", "bypassPermissions",
+      "do the thing",
+    ]);
+  });
+
+  it("omits --model for the default alias and includes it otherwise", () => {
+    expect(buildCliArgs({ ...base })).not.toContain("--model");
+    const args = buildCliArgs({ ...base, model: "opus" });
+    expect(args[args.indexOf("--model") + 1]).toBe("opus");
+  });
+
+  it("maps effort to --effort, omitting the default sentinel", () => {
+    expect(buildCliArgs({ ...base })).not.toContain("--effort");
+    expect(buildCliArgs({ ...base, effort: "default" })).not.toContain("--effort");
+    const args = buildCliArgs({ ...base, effort: "xhigh" });
+    expect(args[args.indexOf("--effort") + 1]).toBe("xhigh");
+  });
+
+  it("passes the system prompt tmpfile", () => {
+    const args = buildCliArgs({ ...base }, "/tmp/x/system-prompt.txt");
+    expect(args[args.indexOf("--append-system-prompt-file") + 1]).toBe(
+      "/tmp/x/system-prompt.txt",
+    );
+  });
+
+  it("forwards MCP servers as strict --mcp-config JSON, stripping enabled", () => {
+    const args = buildCliArgs({
+      ...base,
+      mcpServers: {
+        playwright: {
+          command: "/usr/local/bin/node",
+          args: ["/x/cli.js"],
+          env: {},
+          enabled: true,
+        },
+      },
+    });
+    expect(args).toContain("--strict-mcp-config");
+    const json = JSON.parse(args[args.indexOf("--mcp-config") + 1]);
+    expect(json).toEqual({
+      mcpServers: {
+        playwright: { command: "/usr/local/bin/node", args: ["/x/cli.js"] },
+      },
+    });
+    // Prompt must still be the final positional argument.
+    expect(args[args.length - 1]).toBe("do the thing");
+  });
+
+  it("keeps non-empty server env and omits MCP flags with no servers", () => {
+    const args = buildCliArgs({
+      ...base,
+      mcpServers: {
+        s: { command: "cmd", args: [], env: { FOO: "1" }, enabled: true },
+      },
+    });
+    const json = JSON.parse(args[args.indexOf("--mcp-config") + 1]);
+    expect(json.mcpServers.s.env).toEqual({ FOO: "1" });
+
+    const none = buildCliArgs({ ...base, mcpServers: {} });
+    expect(none).not.toContain("--mcp-config");
+    expect(none).not.toContain("--strict-mcp-config");
+  });
+});
+
+describe("buildCliArgs sessions", () => {
+  const base = {
+    model: "default",
+    messages: [{ role: "user" as const, content: "first question" }],
+  };
+
+  it("pins new sessions with --session-id", () => {
+    const args = buildCliArgs({ ...base, sessionId: "uuid-1" });
+    expect(args[args.indexOf("--session-id") + 1]).toBe("uuid-1");
+    expect(args).not.toContain("--resume");
+  });
+
+  it("resumes with --resume and sends only the newest user message", () => {
+    const args = buildCliArgs({
+      ...base,
+      sessionId: "uuid-1",
+      resumeSessionId: "uuid-1",
+      messages: [
+        { role: "user" as const, content: "first question" },
+        { role: "assistant" as const, content: "first answer" },
+        { role: "user" as const, content: "the follow-up" },
+      ],
+    });
+    expect(args[args.indexOf("--resume") + 1]).toBe("uuid-1");
+    expect(args).not.toContain("--session-id");
+    expect(args[args.length - 1]).toBe("the follow-up");
+  });
+
+  it("sends the first user message on fresh sessions", () => {
+    const args = buildCliArgs({ ...base, sessionId: "uuid-1" });
+    expect(args[args.length - 1]).toBe("first question");
+  });
+});
+
+describe("buildCliArgs chrome integration", () => {
+  const base = {
+    model: "default",
+    messages: [{ role: "user" as const, content: "hi" }],
+  };
+
+  it("adds --chrome only when enabled", () => {
+    expect(buildCliArgs({ ...base })).not.toContain("--chrome");
+    expect(buildCliArgs({ ...base, chromeIntegration: true })).toContain("--chrome");
   });
 });

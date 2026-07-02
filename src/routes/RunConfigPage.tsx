@@ -204,6 +204,10 @@ export function RunConfigPage() {
   const [systemPrompt, setSystemPrompt] = useState(rc?.systemPrompt ?? "");
   const [temperature, setTemperature] = useState(rc?.temperature ?? 1.0);
   const [maxTokens, setMaxTokens] = useState(rc?.maxTokens ?? 4096);
+  const [effort, setEffort] = useState<string>(rc?.effort ?? "default");
+  const [chromeIntegration, setChromeIntegration] = useState(
+    rc?.chromeIntegration ?? true,
+  );
   const [isolation, setIsolation] = useState<IsolationLevel>(
     rc?.isolationLevel ?? activeWorkspace?.settings.defaultIsolationLevel ?? "process",
   );
@@ -441,6 +445,10 @@ export function RunConfigPage() {
         secretIds: selectedSecretId ? [selectedSecretId] : [],
         temperature,
         maxTokens,
+        ...(providerId === "claude-cli" && effort !== "default"
+          ? { effort: effort as RunConfig["effort"] }
+          : {}),
+        ...(providerId === "claude-cli" ? { chromeIntegration } : {}),
         maxToolTurns: 25,
         enabledServers: Array.from(enabledServerIds),
         inputFiles,
@@ -592,11 +600,43 @@ export function RunConfigPage() {
               </div>
             )}
             {providerId === "claude-cli" && !cliMissing && (
-              <p className="rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] px-3 py-2 text-xs text-[var(--ui-fg-muted)]">
-                Uses your Claude Max subscription via the local <code className="font-mono">claude</code> CLI.
-                All tool permissions are auto-accepted (<code className="font-mono">--permission-mode bypassPermissions</code>) so the run never blocks on a prompt.
-                MCP servers configured here are ignored — the CLI uses its own from <code className="font-mono">~/.claude/settings.json</code>.
-              </p>
+              <>
+                <p className="rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] px-3 py-2 text-xs text-[var(--ui-fg-muted)]">
+                  Uses your Claude Max subscription via the local <code className="font-mono">claude</code> CLI.
+                  All tool permissions are auto-accepted (<code className="font-mono">--permission-mode bypassPermissions</code>) so the run never blocks on a prompt.
+                  External MCP servers toggled below (e.g. playwright) are forwarded to the CLI (<code className="font-mono">--mcp-config</code>) and replace its personal server config for the run.
+                  Built-in fetch/filesystem tools aren't forwarded — the CLI has its own.
+                </p>
+                <div className="flex items-center gap-3">
+                  <label className="min-w-[120px] text-xs text-[var(--ui-fg-muted)]">
+                    Effort
+                  </label>
+                  <select
+                    value={effort}
+                    onChange={(e) => setEffort(e.target.value)}
+                    className="flex-1 rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] px-3 py-1.5 text-sm outline-none focus:border-[var(--ui-accent)]"
+                  >
+                    <option value="default">Default (CLI choice)</option>
+                    <option value="low">Low</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                    <option value="xhigh">Extra high</option>
+                    <option value="max">Max</option>
+                  </select>
+                </div>
+                <label className="flex items-center gap-3 text-xs text-[var(--ui-fg-muted)]">
+                  <span className="min-w-[120px]">Chrome</span>
+                  <span className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={chromeIntegration}
+                      onChange={(e) => setChromeIntegration(e.target.checked)}
+                      className="accent-[var(--ui-accent)]"
+                    />
+                    Enable Claude in Chrome (<code className="font-mono">--chrome</code>) — the agent can drive your Chrome via the extension
+                  </span>
+                </label>
+              </>
             )}
             {cliMissing && (
               <p className="rounded border border-[var(--ui-error)]/40 bg-[var(--ui-error)]/5 px-3 py-2 text-xs text-[var(--ui-error)]">

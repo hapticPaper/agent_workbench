@@ -6,7 +6,8 @@
 import { emitEvent } from "../rpc";
 import { getAdapter } from "./registry";
 import { withGuardian } from "../guardian/monitor";
-import { saveRun } from "../storage/runs";
+import { saveRun, loadRun } from "../storage/runs";
+import { loadWorkspace } from "../storage/workspaces";
 import { mcpManager } from "../mcp/client";
 import { setupRunWorkspace } from "../storage/runWorkspace";
 import type {
@@ -209,21 +210,107 @@ export async function startRun(params: StartRunParams): Promise<AgentRun> {
   return run;
 }
 
+export interface ContinueRunParams {
+  runId: string;
+  prompt: string;
+  apiKey?: string;
+}
+
+/**
+ * Continue a finished run with a follow-up user message. API-provider runs
+ * replay the persisted conversation; claude-cli runs resume their CLI
+ * session (--resume) with just the new message.
+ */
+export async function continueRun(params: ContinueRunParams): Promise<AgentRun> {
+  const { runId, prompt, apiKey } = params;
+  if (activeRuns.has(runId)) {
+    throw new Error("Run is still in progress");
+  }
+
+  const run = await loadRun(runId);
+  if (!run) throw new Error(`Run not found: ${runId}`);
+  if (run.status === "running" || run.status === "pending") {
+    throw new Error("Run is still in progress");
+  }
+
+  const adapter = getAdapter(run.config.providerId);
+  if (!adapter) throw new Error(`Unknown provider: ${run.config.providerId}`);
+
+  const executesOwnTools = adapter.info?.executesOwnTools === true;
+  if (executesOwnTools && !run.sessionId) {
+    throw new Error(
+      "This run predates session tracking and can't be continued — re-run it instead.",
+    );
+  }
+  if (!executesOwnTools && (!run.messages || run.messages.length === 0)) {
+    throw new Error(
+      "This run predates conversation persistence and can't be continued — re-run it instead.",
+    );
+  }
+
+  run.messages = run.messages ?? [];
+  run.messages.push({ role: "user", content: prompt });
+  run.status = "running";
+  run.completedAt = null;
+
+  // MCP workspace configs aren't persisted on the run — reload them.
+  let mcpServerConfigs: Record<string, McpServerConfig> | undefined;
+  if (run.workspaceId) {
+    const ws = await loadWorkspace(run.workspaceId).catch(() => null);
+    mcpServerConfigs = ws?.settings.mcpServers;
+  }
+
+  const abortController = new AbortController();
+  activeAbortControllers.set(runId, abortController);
+  activeRuns.set(runId, run);
+
+  emitEvent("run:started", { runId, config: run.config });
+
+  processRun(
+    run,
+    adapter,
+    apiKey,
+    run.config.systemPrompt,
+    undefined,
+    mcpServerConfigs,
+    abortController,
+    true,
+  ).catch((err) => {
+    run.status = "failed";
+    run.completedAt = new Date().toISOString();
+    emitEvent("run:error", {
+      runId,
+      error: err instanceof Error ? err.message : "Unknown error",
+    });
+    emitEvent("run:completed", { runId, run });
+    activeAbortControllers.delete(runId);
+    activeRuns.delete(runId);
+  });
+
+  return run;
+}
+
 async function processRun(
   run: AgentRun,
-  adapter: { run(options: AdapterRunOptions): AsyncGenerator<AdapterEvent> },
+  adapter: {
+    info?: { executesOwnTools?: boolean };
+    run(options: AdapterRunOptions): AsyncGenerator<AdapterEvent>;
+  },
   apiKey: string | undefined,
   systemPrompt: string | undefined,
   skillContents: string[] | undefined,
   mcpServerConfigs: Record<string, McpServerConfig> | undefined,
   abortController: AbortController,
+  /** True when resuming a completed run with a follow-up message. */
+  continuation = false,
 ): Promise<void> {
   const startTime = Date.now();
   const maxTurns = run.config.maxToolTurns ?? DEFAULT_MAX_TOOL_TURNS;
 
-  // Set up run workspace if input files were provided
+  // Set up run workspace if input files were provided (initial turn only —
+  // a continued run keeps the workspace staged by its first turn).
   let workspaceContext = "";
-  if (run.config.inputFiles && run.config.inputFiles.length > 0) {
+  if (!continuation && run.config.inputFiles && run.config.inputFiles.length > 0) {
     try {
       const workspacePath = await setupRunWorkspace(
         run.id,
@@ -274,35 +361,58 @@ async function processRun(
     ...mcpServerConfigs,
   };
   console.error(`[runner] mcpServerConfigs keys: [${Object.keys(allConfigs).join(", ")}]`);
-  const serversToConnect = enabledServers ?? Object.keys(allConfigs);
-  for (const serverId of serversToConnect) {
-    const config = allConfigs[serverId];
-    if (!config) continue;
-    if (config.enabled === false) {
-      console.error(`[runner] Skipping disabled MCP server: ${serverId}`);
-      continue;
-    }
-    if (!mcpManager.isConnected(serverId)) {
-      try {
-        console.error(`[runner] Auto-connecting MCP server: ${serverId}`);
-        await mcpManager.connect(serverId, config);
-      } catch (err) {
-        console.error(`[runner] Failed to connect MCP server ${serverId}:`, err);
+
+  // Adapters whose runtime executes tools itself (claude-cli) get the enabled
+  // server configs and spawn their own connections — connecting here would
+  // just start orphan subprocesses the run never talks to. Native in-process
+  // tools (fetch/filesystem/awareness) have no spawnable config, so they
+  // can't be forwarded and are skipped for such adapters.
+  const executesOwnTools = adapter.info?.executesOwnTools === true;
+  let tools: ToolDefinitionForAdapter[] = [];
+  let mcpServersForAdapter: Record<string, McpServerConfig> | undefined;
+
+  if (executesOwnTools) {
+    mcpServersForAdapter = Object.fromEntries(
+      Object.entries(allConfigs).filter(
+        ([id, config]) =>
+          config.enabled !== false &&
+          (!enabledServers || enabledServers.includes(id)),
+      ),
+    );
+    console.error(
+      `[runner] Adapter executes its own tools; forwarding MCP servers: [${Object.keys(mcpServersForAdapter).join(", ")}]`,
+    );
+  } else {
+    const serversToConnect = enabledServers ?? Object.keys(allConfigs);
+    for (const serverId of serversToConnect) {
+      const config = allConfigs[serverId];
+      if (!config) continue;
+      if (config.enabled === false) {
+        console.error(`[runner] Skipping disabled MCP server: ${serverId}`);
+        continue;
+      }
+      if (!mcpManager.isConnected(serverId)) {
+        try {
+          console.error(`[runner] Auto-connecting MCP server: ${serverId}`);
+          await mcpManager.connect(serverId, config);
+        } catch (err) {
+          console.error(`[runner] Failed to connect MCP server ${serverId}:`, err);
+        }
       }
     }
-  }
 
-  // Collect tools from connected MCP servers
-  const connectedIds = mcpManager.getConnectedServerIds();
-  console.error(`[runner] Connected MCP servers: [${connectedIds.join(", ")}]`);
-  console.error(`[runner] Enabled servers from config: ${enabledServers ? `[${enabledServers.join(", ")}]` : "(all)"}`);
-  const mcpTools = mcpManager.listTools(enabledServers);
-  console.error(`[runner] MCP tools available: ${mcpTools.length} (${mcpTools.map(t => t.name).join(", ")})`);
-  const tools: ToolDefinitionForAdapter[] = mcpTools.map((t) => ({
-    name: t.name,
-    description: t.description,
-    inputSchema: t.inputSchema,
-  }));
+    // Collect tools from connected MCP servers
+    const connectedIds = mcpManager.getConnectedServerIds();
+    console.error(`[runner] Connected MCP servers: [${connectedIds.join(", ")}]`);
+    console.error(`[runner] Enabled servers from config: ${enabledServers ? `[${enabledServers.join(", ")}]` : "(all)"}`);
+    const mcpTools = mcpManager.listTools(enabledServers);
+    console.error(`[runner] MCP tools available: ${mcpTools.length} (${mcpTools.map(t => t.name).join(", ")})`);
+    tools = mcpTools.map((t) => ({
+      name: t.name,
+      description: t.description,
+      inputSchema: t.inputSchema,
+    }));
+  }
 
   // Prepend tool awareness to the system prompt so the model knows to use them.
   // Without this, models fall back on training data beliefs ("I can't access the internet").
@@ -320,10 +430,30 @@ async function processRun(
       : toolSection;
   }
 
-  // Conversation history for multi-turn
-  const messages: AdapterMessage[] = [
-    { role: "user", content: userContent },
-  ];
+  // Conversation history for multi-turn. On continuation the persisted
+  // history (already ending with the follow-up user message) is reused;
+  // it's kept on the run object so every turn is persisted by saveRun.
+  const messages: AdapterMessage[] =
+    continuation && run.messages && run.messages.length > 0
+      ? (run.messages as AdapterMessage[])
+      : [{ role: "user", content: userContent }];
+  run.messages = messages;
+
+  // Pin a session id for adapters with their own session store (claude-cli)
+  // so the session can be resumed later. The run id is already a UUID.
+  if (executesOwnTools && !run.sessionId) {
+    run.sessionId = run.id;
+  }
+
+  // Visually separate continuation turns in the accumulated output.
+  if (continuation && run.output.raw.trim()) {
+    const lastUser = messages[messages.length - 1];
+    const sep = `\n\n---\n\n> **Follow-up:** ${lastUser?.content ?? ""}\n\n`;
+    run.output.raw += sep;
+    const chunk = { content: sep, timestamp: new Date().toISOString() };
+    run.output.chunks.push(chunk);
+    emitEvent("run:output_chunk", { runId: run.id, chunk });
+  }
 
   let turn = 0;
 
@@ -343,6 +473,17 @@ async function processRun(
         baseUrl: run.config.baseUrl || undefined,
         signal: abortController.signal,
         ...(tools.length > 0 && { tools }),
+        ...(run.config.effort && { effort: run.config.effort }),
+        ...(run.config.chromeIntegration && { chromeIntegration: true }),
+        ...(mcpServersForAdapter &&
+          Object.keys(mcpServersForAdapter).length > 0 && {
+            mcpServers: mcpServersForAdapter,
+          }),
+        ...(executesOwnTools &&
+          run.sessionId &&
+          (continuation
+            ? { resumeSessionId: run.sessionId }
+            : { sessionId: run.sessionId })),
       };
 
       // Stream adapter output through guardian

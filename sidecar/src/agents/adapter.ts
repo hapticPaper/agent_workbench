@@ -7,7 +7,7 @@
  */
 
 import type { AdapterEvent } from "../guardian/monitor";
-import type { AdapterInfo, AdapterModelInfo } from "../../../shared/types/models";
+import type { AdapterInfo, AdapterModelInfo, McpServerConfig } from "../../../shared/types/models";
 
 // Re-export shared types + AdapterEvent so consumers only need to import from adapter
 export type { AdapterEvent } from "../guardian/monitor";
@@ -57,6 +57,20 @@ export interface AdapterRunOptions {
   signal?: AbortSignal;
   /** Available tools the model can call. */
   tools?: ToolDefinitionForAdapter[];
+  /** Reasoning effort for providers that support it (claude-cli --effort). */
+  effort?: string;
+  /** claude-cli only: enable Claude in Chrome (--chrome). */
+  chromeIntegration?: boolean;
+  /** Enabled MCP server configs — only passed to adapters whose runtime
+   * executes tools itself (info.executesOwnTools), so they can spawn their
+   * own connections (e.g. claude CLI --mcp-config). */
+  mcpServers?: Record<string, McpServerConfig>;
+  /** Session id to pin on a NEW session, for adapters with their own
+   * session store (claude-cli --session-id). */
+  sessionId?: string;
+  /** Session id to resume — set on continuation turns instead of sessionId
+   * (claude-cli --resume). */
+  resumeSessionId?: string;
 }
 
 export interface AgentAdapter {

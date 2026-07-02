@@ -1,6 +1,7 @@
 import { useParams, useNavigate } from "react-router";
 import { useAppStore } from "../stores/useAppStore";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { sidecarCall } from "../lib/sidecar";
 import { compileMdx, type MdxCompileResult } from "../lib/mdx";
 import { renderRenderedHtml, sanitizeFilename } from "../lib/exportHtml";
@@ -168,6 +169,43 @@ function RunStatusIcon({ status }: { status: AgentRun["status"] }) {
   }
 }
 
+/** Live activity readout while a run is in flight: spinner, the last tool
+ * touched, and how fresh the last output/trace activity is. */
+function WorkingIndicator({ run }: { run: AgentRun }) {
+  const [now, setNow] = useState<number | null>(null);
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  const lastChunkTs = run.output.chunks[run.output.chunks.length - 1]?.timestamp;
+  const lastTrace = run.trace[run.trace.length - 1];
+  const last = [lastChunkTs, lastTrace?.timestamp].filter(Boolean).sort().pop();
+  const ageSec =
+    last && now !== null
+      ? Math.max(0, Math.floor((now - new Date(last).getTime()) / 1000))
+      : null;
+  const activity =
+    ageSec === null
+      ? last
+        ? ""
+        : " · starting…"
+      : ageSec < 3
+        ? " · active now"
+        : ` · last activity ${ageSec}s ago`;
+
+  return (
+    <span className="flex items-center gap-1.5 text-xs text-[var(--ui-fg-muted)]">
+      <Loader2 className="h-3 w-3 animate-spin text-[var(--ui-accent)]" />
+      <span className="truncate">
+        working
+        {lastTrace?.name ? ` · ${lastTrace.name}` : ""}
+        {activity}
+      </span>
+    </span>
+  );
+}
+
 function formatTimestamp(iso: string): string {
   const d = new Date(iso);
   const now = new Date();
@@ -322,6 +360,7 @@ function RunDetail({ runId }: { runId: string }) {
   const savedRuns = useAppStore((s) => s.savedRuns);
   const addRun = useAppStore((s) => s.addRun);
   const setRunLabel = useAppStore((s) => s.setRunLabel);
+  const setRerunConfig = useAppStore((s) => s.setRerunConfig);
 
   const run = activeRun ?? savedRuns.find((r) => r.id === runId);
 
@@ -346,6 +385,9 @@ function RunDetail({ runId }: { runId: string }) {
   const [savedPath, setSavedPath] = useState<string | null>(null);
   const [exportingHtml, setExportingHtml] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [followUp, setFollowUp] = useState("");
+  const [continuing, setContinuing] = useState(false);
+  const [continueError, setContinueError] = useState<string | null>(null);
 
   const outputRef = useRef<HTMLPreElement>(null);
   useEffect(() => {
@@ -466,8 +508,6 @@ function RunDetail({ runId }: { runId: string }) {
     );
   }
 
-  const setRerunConfig = useAppStore((s) => s.setRerunConfig);
-
   const handleAbort = async () => {
     try {
       await sidecarCall("abortRun", { runId });
@@ -482,6 +522,33 @@ function RunDetail({ runId }: { runId: string }) {
   };
 
   const isActive = run.status === "running" || run.status === "pending";
+
+  const handleContinue = async () => {
+    const text = followUp.trim();
+    if (!text || continuing) return;
+    setContinuing(true);
+    setContinueError(null);
+    try {
+      // API providers need their key again; claude-cli does not.
+      let apiKey: string | undefined;
+      const secretId = run.config.secretIds?.[0];
+      if (secretId) {
+        apiKey = await invoke<string>("vault_get_secret_value", { id: secretId });
+      }
+      await sidecarCall<AgentRun>("continueRun", { runId, prompt: text, apiKey });
+      // Flip the stored run back to running; streamed chunks/trace events
+      // append to it as they arrive (don't replace output from the RPC
+      // response — the separator chunk also streams in, and using both
+      // would double it).
+      addRun({ ...run, status: "running", completedAt: null });
+      setFollowUp("");
+      setResponseMode("raw");
+    } catch (err) {
+      setContinueError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setContinuing(false);
+    }
+  };
 
   const statusColor: Record<string, string> = {
     pending: "text-yellow-400",
@@ -511,6 +578,12 @@ function RunDetail({ runId }: { runId: string }) {
             <span className="text-[var(--ui-fg-muted)]">
               {run.config.providerId}/{run.config.modelId}
             </span>
+            {isActive && (
+              <>
+                <span className="text-[var(--ui-fg-muted)]">·</span>
+                <WorkingIndicator run={run} />
+              </>
+            )}
           </div>
           {/* Editable label */}
           <div className="mt-0.5 flex items-center gap-1.5">
@@ -907,6 +980,43 @@ function RunDetail({ runId }: { runId: string }) {
           </div>
         </div>
       </div>
+
+      {/* Follow-up composer — continue the conversation on a finished run
+          (including sessions loaded from disk). */}
+      {!isActive && (
+        <div className="border-t border-[var(--ui-border)] px-4 py-3">
+          {continueError && (
+            <p className="mb-2 text-xs text-[var(--ui-error)]">{continueError}</p>
+          )}
+          <div className="flex items-end gap-2">
+            <textarea
+              value={followUp}
+              onChange={(e) => setFollowUp(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  handleContinue();
+                }
+              }}
+              placeholder="Follow up — ask for changes or more detail… (Enter to send, Shift+Enter for newline)"
+              rows={2}
+              className="flex-1 resize-none rounded border border-[var(--ui-border)] bg-[var(--ui-bg)] px-3 py-2 text-sm text-[var(--ui-fg)] outline-none placeholder:text-[var(--ui-fg-muted)] focus:border-[var(--ui-accent)]"
+            />
+            <button
+              onClick={handleContinue}
+              disabled={continuing || !followUp.trim()}
+              className="flex items-center gap-1.5 rounded bg-[var(--ui-accent)] px-4 py-2 text-sm text-white hover:opacity-90 disabled:opacity-40"
+            >
+              {continuing ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Play className="h-3.5 w-3.5" />
+              )}
+              Continue
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -4,9 +4,11 @@
  * tokens. Spawns `claude -p --output-format stream-json --verbose` and
  * translates the NDJSON event stream into AdapterEvents.
  *
- * The CLI controls its own tools, MCP servers, and permission allowlists
- * (from ~/.claude/settings.json). The workbench's MCP servers, tools,
- * temperature, maxTokens, apiKey, and baseUrl are intentionally ignored.
+ * The CLI executes tools itself (info.executesOwnTools): the workbench's
+ * enabled MCP servers are forwarded via --mcp-config/--strict-mcp-config so
+ * runs get the same tool surface (e.g. playwright) as API providers, and
+ * config.effort maps to --effort. temperature, maxTokens, apiKey, and
+ * baseUrl remain intentionally ignored — the CLI has no flags for them.
  */
 
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
@@ -38,11 +40,89 @@ const NOT_INSTALLED_MODEL: AdapterModelInfo = {
   costPerOutputToken: 0,
 };
 
+/**
+ * Build the argv (after the binary) for a run. Exported for tests.
+ * `promptFile` is the tmpfile holding the system prompt, when one exists.
+ */
+export function buildCliArgs(
+  options: AdapterRunOptions,
+  promptFile?: string,
+): string[] {
+  const args = [
+    "-p",
+    "--output-format", "stream-json",
+    "--verbose",
+    // bypassPermissions auto-accepts all tool use (including forwarded MCP
+    // tools) so the sidecar run never stalls on an interactive prompt. The
+    // CLI still records any tool the model tried in the stream, so the
+    // trace is complete.
+    "--permission-mode", "bypassPermissions",
+  ];
+  if (options.model && options.model !== "default") {
+    args.push("--model", options.model);
+  }
+  if (options.effort && options.effort !== "default") {
+    args.push("--effort", options.effort);
+  }
+  // Claude in Chrome — drives the user's real Chrome via the extension.
+  // Verified to expose mcp__claude-in-chrome__* tools in -p mode, and to
+  // survive --strict-mcp-config (it isn't config-file-based).
+  if (options.chromeIntegration) {
+    args.push("--chrome");
+  }
+  // Session handling: pin new sessions to a workbench-chosen UUID so a
+  // completed run can later be continued with --resume. On continuation
+  // turns the runner sends resumeSessionId instead.
+  if (options.resumeSessionId) {
+    args.push("--resume", options.resumeSessionId);
+  } else if (options.sessionId) {
+    args.push("--session-id", options.sessionId);
+  }
+  if (promptFile) {
+    args.push("--append-system-prompt-file", promptFile);
+  }
+
+  // Forward the workbench's enabled MCP servers. --strict-mcp-config keeps
+  // the run reproducible: only the servers toggled in the run config load,
+  // not whatever is in the user's personal ~/.claude configuration.
+  const serverIds = Object.keys(options.mcpServers ?? {});
+  if (options.mcpServers && serverIds.length > 0) {
+    const mcpServers = Object.fromEntries(
+      serverIds.map((id) => {
+        const { command, args: serverArgs, env } = options.mcpServers![id];
+        return [
+          id,
+          {
+            command,
+            args: serverArgs,
+            ...(env && Object.keys(env).length > 0 && { env }),
+          },
+        ];
+      }),
+    );
+    args.push("--mcp-config", JSON.stringify({ mcpServers }));
+    args.push("--strict-mcp-config");
+  }
+
+  // Fresh sessions send the first user message; the CLI handles everything
+  // after that itself. Resumed sessions already hold the earlier turns, so
+  // only the newest user message (the follow-up) is sent.
+  const userMessages = options.messages.filter((m) => m.role === "user");
+  const userPrompt =
+    (options.resumeSessionId
+      ? userMessages[userMessages.length - 1]
+      : userMessages[0]
+    )?.content ?? "";
+  args.push(userPrompt);
+  return args;
+}
+
 export class ClaudeCliAdapter implements AgentAdapter {
   info: AdapterInfo = {
     id: "claude-cli",
     name: "Claude CLI (Max subscription)",
     requiresApiKey: false,
+    executesOwnTools: true,
     models: [],
   };
 
@@ -65,26 +145,7 @@ export class ClaudeCliAdapter implements AgentAdapter {
       await writeFile(promptFile, options.systemPrompt, "utf8");
     }
 
-    const args = [
-      "-p",
-      "--output-format", "stream-json",
-      "--verbose",
-      // bypassPermissions auto-accepts all tool use so the sidecar run
-      // never stalls on an interactive prompt. The CLI still records any
-      // tool the model tried in the stream, so the trace is complete.
-      "--permission-mode", "bypassPermissions",
-    ];
-    if (options.model && options.model !== "default") {
-      args.push("--model", options.model);
-    }
-    if (promptFile) {
-      args.push("--append-system-prompt-file", promptFile);
-    }
-
-    // The user prompt is the first user message. The runner only ever puts
-    // one user message in for the first turn; CLI handles everything else.
-    const userPrompt = options.messages.find((m) => m.role === "user")?.content ?? "";
-    args.push(userPrompt);
+    const args = buildCliArgs(options, promptFile);
 
     const claudeBin = await findClaudeBinary();
     if (!claudeBin) {

@@ -85,6 +85,10 @@ export interface AdapterInfo {
   requiresApiKey: boolean;
   /** Default base URL for the provider's API. Omit if the adapter does not use HTTP (e.g. CLI subprocess adapters). */
   defaultBaseUrl?: string;
+  /** True when the adapter's runtime executes tools itself (e.g. the claude
+   * CLI's internal agent loop). The runner then skips its own MCP tool loop
+   * and hands the adapter the enabled MCP server configs instead. */
+  executesOwnTools?: boolean;
   /** Models known at registration time (may be empty if discovered dynamically). */
   models: AdapterModelInfo[];
 }
@@ -108,6 +112,17 @@ export type RunStatus =
   | "failed"
   | "aborted";
 
+/** One message in a run's conversation history, persisted so completed
+ * runs can be continued with follow-up prompts. */
+export interface ConversationMessage {
+  role: "user" | "assistant" | "system" | "tool";
+  content: string;
+  /** For role=tool: the tool_call_id this result corresponds to. */
+  toolCallId?: string;
+  /** For role=assistant: tool calls the model made. */
+  toolCalls?: { id: string; name: string; input: Record<string, unknown> }[];
+}
+
 export interface AgentRun {
   id: string;
   workspaceId: string;
@@ -125,6 +140,11 @@ export interface AgentRun {
   label: string;
   /** Temp directory where input files were copied for this run. */
   runWorkspacePath?: string;
+  /** Conversation history (absent on runs saved before continuation support). */
+  messages?: ConversationMessage[];
+  /** Provider session handle for adapters that run their own agent loop
+   * (claude-cli): the CLI session id used with --resume on continuation. */
+  sessionId?: string;
 }
 
 export interface RunInputFile {
@@ -145,6 +165,12 @@ export interface RunConfig {
   secretIds: string[];
   temperature: number;
   maxTokens: number;
+  /** Reasoning effort for providers that support it (claude-cli --effort).
+   * Omitted = provider default. */
+  effort?: "low" | "medium" | "high" | "xhigh" | "max";
+  /** claude-cli only: enable Claude in Chrome (--chrome), which drives the
+   * user's real Chrome via the browser extension. */
+  chromeIntegration?: boolean;
   enabledServers: string[];
   maxToolTurns: number;
   inputFiles: RunInputFile[];

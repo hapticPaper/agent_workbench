@@ -5,7 +5,7 @@
 
 import { startRpcServer, emitEvent } from "./src/rpc";
 import { registerBuiltinAdapters, listAdapters, getAdapter } from "./src/agents/registry";
-import { startRun, abortRun, isRunActive, resolveEscalation, patchActiveRun } from "./src/agents/runner";
+import { startRun, continueRun, abortRun, isRunActive, resolveEscalation, patchActiveRun } from "./src/agents/runner";
 import type { StartRunParams } from "./src/agents/runner";
 import { buildFileTree, readFileContent, writeFileContent, createFile, createDirectory, pathExists } from "./src/storage/files";
 import { saveRun, loadRun, listRuns as listSavedRuns, deleteRun, updateRunMeta } from "./src/storage/runs";
@@ -51,15 +51,93 @@ log("Registered native MCP servers: fetch, filesystem, awareness");
 
 // Playwright MCP — registered as a known server but only connected on-demand.
 // The runner connects it when a run has "playwright" in its enabledServers.
-import { resolve as pathResolve } from "node:path";
-export const BUILTIN_MCP_SERVERS: Record<string, import("../shared/types/models").McpServerConfig> = {
-  playwright: {
-    command: pathResolve(import.meta.dir, "node_modules/.bin/playwright-mcp"),
-    args: [],
-    env: {},
-    enabled: true,
-  },
-};
+//
+// It must run as a subprocess under NODE: playwright's browser transport is a
+// CDP websocket, and the ws client bundled inside playwright-core fails its
+// handshake under bun (verified against bun 1.3 / playwright 1.59-alpha), so
+// neither in-process nor a bun subprocess works.
+import { existsSync } from "node:fs";
+import { dirname as pathDirname, join as pathJoin } from "node:path";
+
+/**
+ * Locate @playwright/mcp's CLI entry. Module resolution covers every dev
+ * install layout (bun isolated stores, hoisted, npm). It throws inside the
+ * compiled sidecar (import.meta.dir is a bunfs virtual path), so fall back
+ * to filesystem candidates relative to the cwd the app launches us with.
+ */
+function resolvePlaywrightMcpCli(): string | null {
+  try {
+    const pkg = Bun.resolveSync("@playwright/mcp/package.json", import.meta.dir);
+    return pathJoin(pathDirname(pkg), "cli.js");
+  } catch {
+    // Compiled binary, or the package isn't installed.
+  }
+  const candidates = [
+    pathJoin(process.cwd(), "sidecar", "node_modules", "@playwright", "mcp", "cli.js"),
+    pathJoin(process.cwd(), "node_modules", "@playwright", "mcp", "cli.js"),
+    pathJoin(pathDirname(process.execPath), "node_modules", "@playwright", "mcp", "cli.js"),
+  ];
+  return candidates.find((c) => existsSync(c)) ?? null;
+}
+
+/**
+ * Find a node binary to run the CLI with. Explicit lookup instead of relying
+ * on the `#!/usr/bin/env node` shebang: GUI-launched apps get a minimal PATH
+ * that usually lacks node, which made playwright silently fail to connect.
+ */
+function resolveNodeBinary(): string | null {
+  const fromPath = Bun.which("node");
+  if (fromPath) return fromPath;
+  const candidates = [
+    "/opt/homebrew/bin/node",
+    "/usr/local/bin/node",
+    "/usr/bin/node",
+  ];
+  const found = candidates.find((c) => existsSync(c));
+  if (found) return found;
+  // Version managers (GUI apps don't inherit the shell PATH they set up).
+  try {
+    const { readdirSync } = require("node:fs") as typeof import("node:fs");
+    const { homedir } = require("node:os") as typeof import("node:os");
+    const nvmDir = pathJoin(homedir(), ".nvm", "versions", "node");
+    const versions = readdirSync(nvmDir).sort((a, b) =>
+      b.localeCompare(a, undefined, { numeric: true }),
+    );
+    for (const v of versions) {
+      const p = pathJoin(nvmDir, v, "bin", "node");
+      if (existsSync(p)) return p;
+    }
+  } catch {
+    // No nvm — fall through.
+  }
+  return null;
+}
+
+const playwrightCli = resolvePlaywrightMcpCli();
+const nodeBinary = resolveNodeBinary();
+if (!playwrightCli || !nodeBinary) {
+  log(
+    "Playwright MCP unavailable:",
+    !playwrightCli
+      ? "@playwright/mcp not found (run `bun install`)"
+      : "node binary not found (playwright requires node; bun's websocket stack can't drive Chrome's CDP endpoint)",
+  );
+}
+
+export const BUILTIN_MCP_SERVERS: Record<string, McpServerConfig> =
+  playwrightCli && nodeBinary
+    ? {
+        playwright: {
+          command: nodeBinary,
+          args: [playwrightCli],
+          env: {},
+          enabled: true,
+        },
+      }
+    : {};
+if (playwrightCli && nodeBinary) {
+  log(`Registered builtin MCP server: playwright (${nodeBinary} ${playwrightCli})`);
+}
 
 async function handleRpc(
   method: string,
@@ -101,6 +179,17 @@ async function handleRpc(
       log(`Starting run: provider=${p.config.providerId} model=${p.config.modelId}`);
       const run = await startRun(p);
       return run;
+    }
+
+    case "continueRun": {
+      const { runId, prompt, apiKey } = params as {
+        runId: string;
+        prompt: string;
+        apiKey?: string;
+      };
+      if (!runId || !prompt) throw new Error("continueRun requires runId and prompt");
+      log(`Continuing run: ${runId}`);
+      return await continueRun({ runId, prompt, apiKey });
     }
 
     case "abortRun": {
@@ -454,8 +543,17 @@ async function handleRpc(
     // ── MCP servers ──────────────────────────────────────────────
 
     case "mcpConnect": {
-      const { serverId, config } = params as { serverId: string; config: McpServerConfig };
-      if (!serverId || !config) throw new Error("mcpConnect requires serverId and config");
+      const { serverId, config: givenConfig } = params as {
+        serverId: string;
+        config?: McpServerConfig;
+      };
+      if (!serverId) throw new Error("mcpConnect requires serverId");
+      // Builtin servers (playwright) carry their own config — callers may
+      // connect them by id alone.
+      const config = givenConfig?.command
+        ? givenConfig
+        : BUILTIN_MCP_SERVERS[serverId];
+      if (!config) throw new Error("mcpConnect requires config for non-builtin servers");
       log(`Connecting MCP server: ${serverId} (${config.command} ${config.args.join(" ")})`);
       await mcpManager.connect(serverId, config);
       const tools = mcpManager.listTools([serverId]);
