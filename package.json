@@ -10,6 +10,9 @@
     "dev": "vite",
     "build": "bun build --compile sidecar/index.ts --outfile=sidecar/dist/sidecar && tsc -b && vite build",
     "build:sidecar": "bun build --compile sidecar/index.ts --outfile=sidecar/dist/sidecar",
+    "tauri": "tauri",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build --config src-tauri/tauri.bundle.conf.json",
     "lint": "eslint .",
     "preview": "vite preview",
     "validate": "bun scripts/validate-mdx-pipeline.ts"
